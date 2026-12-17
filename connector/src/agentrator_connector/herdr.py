@@ -54,7 +54,7 @@ AGENT_EXECUTABLES = frozenset(
     {
         "claude", "codex", "opencode", "gemini", "cursor-agent", "copilot", "qwen", "kimi", "grok",
         "goose", "aider", "amp", "droid", "devin", "pi", "kiro-cli", "kiro", "omp", "cline", "hermes",
-        "claude-code",
+        "claude-code", "agy", "antigravity",
     }
 )
 

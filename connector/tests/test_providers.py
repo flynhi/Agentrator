@@ -69,3 +69,56 @@ def test_titles_can_be_withheld_and_bad_files_are_skipped(tmp_path):
     inv = inventory("box", catalog=catalog(tmp_path), which=lambda _: None, include_titles=False)
     assert all(s.title is None for p in inv.projects for s in p.sessions)
     assert any(s.id == "broken" for s in inv.unassigned_sessions)
+
+
+def make_agy_db(path: Path, rows: list[tuple]) -> None:
+    import sqlite3
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("""CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT,
+        step_count INT, last_modified_time TEXT, workspace_uris TEXT, status TEXT, not_fully_idle INT, killed INT,
+        last_user_input_time TEXT, source TEXT, agent_name TEXT, parent_conversation_id TEXT)""")
+    con.execute("DELETE FROM conversation_summaries")
+    con.executemany("INSERT INTO conversation_summaries VALUES (?,?,?,0,?,?,?,?,0,NULL,NULL,NULL,NULL)", rows)
+    con.commit()
+    con.close()
+
+
+def test_antigravity_reads_both_dbs_and_prefers_running(tmp_path):
+    from agentrator_connector.providers import scan_antigravity
+
+    shared = tmp_path / ".gemini/antigravity/conversation_summaries.db"
+    cli = tmp_path / ".gemini/antigravity-cli/conversation_summaries.db"
+    make_agy_db(shared, [
+        ("c1", "", "Add login page", "2026-12-17T10:00:00Z", '["file:///C:/work/shop"]', "CASCADE_RUN_STATUS_IDLE", 0),
+        ("c2", "Docs", "", "2026-12-16 09:00:00", "[]", "CASCADE_RUN_STATUS_IDLE", 0),
+    ])
+    make_agy_db(cli, [("c1", "", "", "2026-12-17T10:00:05Z", "[]", "CASCADE_RUN_STATUS_RUNNING", 0)])
+    sessions = {s.id: s for s in scan_antigravity(tmp_path / ".gemini/antigravity")}
+    assert sessions["c1"].state == "working"
+    assert sessions["c1"].project_path == "C:\\work\\shop"
+    assert sessions["c1"].title == "Add login page"
+    assert sessions["c2"].state == "idle" and sessions["c2"].project_path is None
+
+
+def test_opencode_sqlite_and_codex_index(tmp_path):
+    import sqlite3
+
+    from agentrator_connector.providers import scan_codex, scan_opencode
+
+    db = tmp_path / "opencode/opencode.db"
+    db.parent.mkdir()
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE session_v2 (id TEXT, directory TEXT, title TEXT, time_updated INT, time_busy INT, time_idle INT)")
+    con.execute("INSERT INTO session_v2 VALUES ('s1','/w/api','Fix auth',1800000000000,1800000000500,1800000000000)")
+    con.commit()
+    con.close()
+    (s,) = scan_opencode(tmp_path / "opencode")
+    assert (s.project_path, s.title, s.state, s.updated_at) == ("/w/api", "Fix auth", "working", 1_800_000_000)
+
+    write_jsonl(tmp_path / ".codex/sessions/2026/12/17/rollout-x-abc.jsonl", [{"type": "session_meta", "payload": {"id": "abc", "cwd": "/w/shop"}}])
+    write_jsonl(tmp_path / ".codex/session_index.jsonl", [{"id": "abc", "thread_name": "Cart tests", "updated_at": "2026-12-17T12:00:00Z"}])
+    (c,) = scan_codex(tmp_path / ".codex")
+    assert c.title == "Cart tests" and c.project_path == "/w/shop"

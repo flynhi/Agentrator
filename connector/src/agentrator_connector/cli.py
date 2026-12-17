@@ -184,6 +184,10 @@ def _run(args: argparse.Namespace) -> int:
             logging.info("bridging %s agents via %s", backend.name, backend.bin)
         else:
             logging.info("herdr not found: agents report through hooks or the SDK")
+        from .watchers import SessionStateWatcher
+
+        watcher = SessionStateWatcher(nc, machine)
+        watcher_task = asyncio.create_task(watcher.run())
         try:
             while not stop.is_set():
                 try:
@@ -192,6 +196,8 @@ def _run(args: argparse.Namespace) -> int:
                     inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
                     await publish_inventory(nc, inv)
         finally:
+            watcher.stop()
+            await watcher_task
             if bridge_task:
                 bridge.stop()
                 await bridge_task

@@ -245,3 +245,41 @@ async def test_hc_events_make_updates_instant(hub, tmp_path, monkeypatch):
     finally:
         bridge.stop()
         await run
+
+
+async def test_antigravity_watcher_reports_working_then_done(hub, tmp_path):
+    import time as _t
+
+    from agentrator_connector.providers import ProviderSpec, scan_antigravity
+    from agentrator_connector.watchers import SessionStateWatcher
+    sys.path.insert(0, str(Path(__file__).parents[2] / "connector" / "tests"))
+    from test_providers import make_agy_db
+
+    c = hub["client"]
+    db = tmp_path / ".gemini/antigravity/conversation_summaries.db"
+    recent = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())
+    make_agy_db(db, [
+        ("conv-1234567890ab", "", "Build the landing page", recent, '["file:///C:/work/site"]', "CASCADE_RUN_STATUS_RUNNING", 0),
+        ("old", "Ancient", "", "2020-01-01T00:00:00Z", "[]", "CASCADE_RUN_STATUS_IDLE", 0),
+    ])
+    catalog = (ProviderSpec("antigravity", "Antigravity", ("agy",), lambda: tmp_path / ".gemini/antigravity", scan_antigravity),)
+    nc = await nats.connect(hub["nats_url"])
+    w = SessionStateWatcher(nc, "desk", catalog=catalog)
+    try:
+        await w.scan_once()
+        aid = "desk-antigravity-conv-1234567"
+
+        async def state(s):
+            r = await c.get(f"/agents/{aid}")
+            return r.status_code == 200 and r.json()["state"] == s
+
+        await eventually(lambda: state("working"))
+        a = (await c.get(f"/agents/{aid}")).json()
+        assert a["project"] == "site" and a["name"] == "Antigravity: Build the landing page"
+        assert len((await c.get("/agents")).json()) == 1  # old idle conversation skipped
+
+        make_agy_db(db, [("conv-1234567890ab", "", "Build the landing page", recent, '["file:///C:/work/site"]', "CASCADE_RUN_STATUS_IDLE", 0)])
+        await w.scan_once()
+        await eventually(lambda: state("done"))
+    finally:
+        await nc.drain()

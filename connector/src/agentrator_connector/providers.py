@@ -15,7 +15,10 @@ import json
 import os
 import platform
 import shutil
+import sqlite3
 import time
+from datetime import datetime, timezone
+from urllib.parse import unquote, urlparse
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -35,6 +38,7 @@ class Session:
     title: str | None
     updated_at: float
     file: str
+    state: str | None = None  # live state when the provider stores one (working / idle)
 
 
 @dataclass
@@ -134,6 +138,47 @@ def _newest(files: Iterator[Path], limit: int = MAX_SESSIONS_PER_PROVIDER) -> li
     return out[:limit]
 
 
+def _read_sqlite(path: Path, sql: str) -> list[dict[str, Any]]:
+    """Read-only query that tolerates a database another program has open (WAL)."""
+    if not path.is_file():
+        return []
+    uri = path.resolve().as_uri() + "?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True, timeout=2)
+    except sqlite3.Error:
+        return []
+    try:
+        con.row_factory = sqlite3.Row
+        return [dict(r) for r in con.execute(sql).fetchall()]
+    except sqlite3.Error:
+        return []
+    finally:
+        con.close()
+
+
+def _parse_time(v: Any, fallback: float) -> float:
+    if isinstance(v, (int, float)) and v > 0:
+        return v / 1000 if v > 1e11 else float(v)
+    if isinstance(v, str) and v:
+        try:
+            dt = datetime.fromisoformat(v.replace("Z", "+00:00").replace(" ", "T", 1))
+        except ValueError:
+            return fallback
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    return fallback
+
+
+def file_uri_to_path(uri: str) -> str:
+    if not uri.startswith("file:"):
+        return uri
+    path = unquote(urlparse(uri).path)
+    if len(path) > 2 and path[0] == "/" and path[2] == ":":  # /C:/work -> C:\work
+        path = path[1:].replace("/", "\\")
+    return path
+
+
 def normalize_project_path(p: str) -> str:
     p = p.strip().rstrip("/\\") or p
     if platform.system() == "Windows" or (len(p) > 1 and p[1] == ":"):
@@ -174,6 +219,10 @@ def scan_codex(data_dir: Path) -> list[Session]:
     root = data_dir / "sessions"
     if not root.is_dir():
         return []
+    index: dict[str, dict[str, Any]] = {}
+    for obj in _head_json_lines(data_dir / "session_index.jsonl", limit=100_000):
+        if obj.get("id"):
+            index[str(obj["id"])] = obj
     sessions = []
     for path, mtime in _newest(root.rglob("rollout-*.jsonl")):
         cwd = title = None
@@ -191,16 +240,31 @@ def scan_codex(data_dir: Path) -> list[Session]:
                 title = _title(payload.get("message"))
             if cwd and title:
                 break
-        sessions.append(Session("codex", sid, cwd, title, mtime, str(path)))
+        meta = index.get(sid) or {}
+        title = _title(meta.get("thread_name")) or title
+        sessions.append(Session("codex", sid, cwd, title, _parse_time(meta.get("updated_at"), mtime), str(path)))
     return sessions
 
 
 def scan_opencode(data_dir: Path) -> list[Session]:
-    """OpenCode: <data>/storage/session/<project-id>/<session-id>.json"""
+    """OpenCode: SQLite <data>/opencode.db (table session_v2), or older JSON files
+    <data>/storage/session/<project-id>/<session-id>.json"""
+    sessions: list[Session] = []
+    db = data_dir / "opencode.db"
+    for r in _read_sqlite(db, f"SELECT * FROM session_v2 ORDER BY time_updated DESC LIMIT {MAX_SESSIONS_PER_PROVIDER}"):
+        busy, idle = r.get("time_busy"), r.get("time_idle")
+        state = None
+        if isinstance(busy, (int, float)) and busy and (not isinstance(idle, (int, float)) or busy > idle):
+            state = "working"
+        elif idle:
+            state = "idle"
+        sessions.append(
+            Session("opencode", str(r.get("id")), r.get("directory"), _title(r.get("title")),
+                    _parse_time(r.get("time_updated"), 0.0), str(db), state)
+        )
     root = data_dir / "storage" / "session"
     if not root.is_dir():
-        return []
-    sessions = []
+        return sessions
     for path, mtime in _newest(root.rglob("*.json")):
         try:
             obj = json.loads(path.read_text(encoding="utf-8", errors="replace"))
@@ -215,8 +279,8 @@ def scan_opencode(data_dir: Path) -> list[Session]:
 
 
 def scan_gemini(data_dir: Path) -> list[Session]:
-    """Gemini CLI: <data>/tmp/<project-hash>/chats/session-*.json (project path not stored)."""
-    root = data_dir / "tmp"
+    """Gemini CLI: ~/.gemini/tmp/<project-hash>/chats/session-*.json (project path not stored)."""
+    root = data_dir
     if not root.is_dir():
         return []
     sessions = []
@@ -233,6 +297,51 @@ def scan_gemini(data_dir: Path) -> list[Session]:
             sid = path.stem
         sessions.append(Session("gemini", sid, None, title, mtime, str(path)))
     return sessions
+
+
+_AGY_STATES = {"CASCADE_RUN_STATUS_RUNNING": "working", "CASCADE_RUN_STATUS_IDLE": "idle"}
+
+
+def scan_antigravity(data_dir: Path) -> list[Session]:
+    """Google Antigravity (IDE and ``agy`` CLI).
+
+    ``~/.gemini/antigravity/conversation_summaries.db`` (IDE and CLI) and
+    ``~/.gemini/antigravity-cli/conversation_summaries.db`` (CLI copy, which can be
+    fresher) hold table ``conversation_summaries`` with status RUNNING / IDLE.
+    """
+    merged: dict[str, Session] = {}
+    for db in (data_dir / "conversation_summaries.db", data_dir.parent / "antigravity-cli" / "conversation_summaries.db"):
+        try:
+            fallback = db.stat().st_mtime
+        except OSError:
+            continue
+        rows = _read_sqlite(db, f"SELECT * FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT {MAX_SESSIONS_PER_PROVIDER}")
+        for r in rows:
+            cid = r.get("conversation_id")
+            if not cid:
+                continue
+            try:
+                uris = json.loads(r.get("workspace_uris") or "[]")
+            except (json.JSONDecodeError, TypeError):
+                uris = []
+            project = file_uri_to_path(uris[0]) if uris and isinstance(uris[0], str) else None
+            state = _AGY_STATES.get(str(r.get("status") or ""))
+            if state == "idle" and r.get("not_fully_idle"):
+                state = "working"
+            if r.get("killed"):
+                state = "idle"
+            s = Session(
+                "antigravity", str(cid), project, _title(r.get("title")) or _title(r.get("preview")),
+                _parse_time(r.get("last_modified_time"), fallback), str(db), state,
+            )
+            prev = merged.get(s.id)
+            # The CLI copy can say RUNNING while the shared one still says IDLE.
+            if prev is None or s.updated_at > prev.updated_at or (s.state == "working" and prev.state != "working"):
+                if prev is not None:
+                    s.project_path = s.project_path or prev.project_path
+                    s.title = s.title or prev.title
+                merged[s.id] = s
+    return list(merged.values())
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +362,8 @@ CATALOG: tuple[ProviderSpec, ...] = (
     ProviderSpec("claude", "Claude Code", ("claude",), lambda: _env_path("CLAUDE_CONFIG_DIR", HOME / ".claude"), scan_claude),
     ProviderSpec("codex", "Codex CLI", ("codex",), lambda: _env_path("CODEX_HOME", HOME / ".codex"), scan_codex),
     ProviderSpec("opencode", "OpenCode", ("opencode",), lambda: _env_path("XDG_DATA_HOME", HOME / ".local" / "share") / "opencode", scan_opencode),
-    ProviderSpec("gemini", "Gemini CLI", ("gemini",), lambda: HOME / ".gemini", scan_gemini),
+    ProviderSpec("antigravity", "Antigravity", ("agy", "antigravity-ide"), lambda: HOME / ".gemini" / "antigravity", scan_antigravity),
+    ProviderSpec("gemini", "Gemini CLI", ("gemini",), lambda: HOME / ".gemini" / "tmp", scan_gemini),
     ProviderSpec("cursor", "Cursor Agent", ("cursor-agent",), lambda: HOME / ".cursor"),
     ProviderSpec("copilot", "GitHub Copilot CLI", ("copilot",), lambda: HOME / ".copilot"),
     ProviderSpec("qwen", "Qwen Code", ("qwen",), lambda: HOME / ".qwen"),

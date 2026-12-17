@@ -46,3 +46,14 @@ Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 - Codex, OpenCode and Copilot status reporting not yet verified.
 - No `blocked` sample yet (expect `status.kind` permission/question/auth and `msg`).
 - Switching from polling to `hc events --json` would cut process spawns; event payload fields are not in the schema yet.
+
+## Other agents on the owner's PC (2026-12-17, read-only)
+| Tool | Executable | Sessions on disk | Live state on disk | Reports to Herdr |
+|---|---|---|---|---|
+| Antigravity | `agy` (CLI), `antigravity-ide` | `~/.gemini/antigravity/conversation_summaries.db` (+ CLI copy in `~/.gemini/antigravity-cli/`) | yes: `status` RUNNING / IDLE | unknown (Herdr App has a built-in `agy` entry) |
+| Codex | `codex` (run `--no-daemon` under hc) | `~/.codex/sessions/**/rollout-*.jsonl`, titles in `session_index.jsonl` | no | unknown (named as an example status app) |
+| OpenCode | `opencode` (npm) | `~/.local/share/opencode/opencode.db`, table `session_v2` | yes: `time_busy` / `time_idle` | unknown |
+| Copilot CLI | `copilot` | `~/.copilot/session-state/` (only locks seen) | no | unknown |
+| Kiro CLI | `kiro-cli` | `~/.kiro/session-index/` (no stored conversations seen) | no | unknown |
+
+Herdr App answers `OSC 7501;?` with its supported states, so any agent implementing OSC 7501 shows a status without setup.
