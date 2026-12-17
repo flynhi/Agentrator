@@ -59,6 +59,22 @@ AGENT_EXECUTABLES = frozenset(
 )
 
 
+# Agents that don't report status to Herdr but show their state in the window
+# title. Gemini CLI: "◇  Ready (<folder>)" when idle (observed); "✦ ..." while
+# thinking and "✋ Action Required" when waiting for approval (Gemini CLI title
+# conventions, not yet observed under Herdr).
+_TITLE_STATES = (("◇", "idle"), ("✦", "working"), ("✋", "blocked"))
+
+
+def state_from_title(title: str | None) -> tuple[str, str] | None:
+    """(kind, state) guessed from a terminal title, or None."""
+    t = (title or "").strip()
+    for prefix, state in _TITLE_STATES:
+        if t.startswith(prefix):
+            return "gemini", state
+    return None
+
+
 class HerdrError(RuntimeError):
     def __init__(self, message: str, kind: str | None = None) -> None:
         super().__init__(message)
@@ -155,8 +171,6 @@ class HcBackend:
             # word and `agent` set to the app name (e.g. "claude-code"); others show
             # the launched executable. Skip plain shells without spawning `hc get`.
             listed_kind = _exe_name(t.get("agent"))
-            if not t.get("status") and listed_kind not in AGENT_EXECUTABLES:
-                continue
             try:
                 detail = await self.call("get", self._t(address), "--json")
             except HerdrError as exc:
@@ -167,10 +181,18 @@ class HcBackend:
             if status_obj is None and isinstance(t.get("status"), str):
                 status_obj = {"state": t["status"], "app": t.get("agent")}
             fg = detail.get("foreground") or {}
+            from_title = None
+            if status_obj is None:
+                from_title = state_from_title(detail.get("title"))
+                if from_title is None and listed_kind not in AGENT_EXECUTABLES:
+                    continue  # a plain shell or server, not an agent
             # On Windows the foreground is often the wrapping shell, so trust the
-            # reported app first, then the listed agent.
-            kind = (status_obj or {}).get("app") or listed_kind or "agent"
-            name = detail.get("name") or f"{detail.get('title') or kind} {address}"
+            # reported app first, then the title guess, then the listed agent.
+            kind = (status_obj or {}).get("app") or (from_title or ("",))[0] or listed_kind or "agent"
+            if from_title:
+                status_obj = {"state": from_title[1], "app": kind, "source": "title"}
+            title = None if from_title else detail.get("title")
+            name = detail.get("name") or f"{title or kind} {address}"
             agents.append(
                 HerdrAgent(
                     key=address,
@@ -185,6 +207,7 @@ class HcBackend:
                         "where": detail.get("where"),
                         "status_kind": (status_obj or {}).get("kind"),
                         "status_message": (status_obj or {}).get("msg"),
+                        "status_source": (status_obj or {}).get("source", "herdr" if status_obj else None),
                     },
                 )
             )

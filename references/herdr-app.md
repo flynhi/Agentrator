@@ -46,6 +46,12 @@ Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 - Agent exits back to the shell: a `status` event with `status: null` (terminal stays `live`); `hc ls` then shows the shell path and no status, so the bridge drops the agent (hub marks it offline).
 - The Google Gemini desktop app runs outside Herdr and has no hc terminal; only Gemini CLI could be tracked.
 
+## Gemini CLI 0.74.0 (observed)
+- Does **not** report status to Herdr: no `status` or `turn` events, `hc ls` shows the shell path.
+- It sets the window title: `◇  Ready (<folder>)` when idle (observed). The bridge maps title prefixes `◇` idle, `✦` working, `✋` blocked (the last two follow Gemini CLI's title convention, not yet observed).
+- Sessions: `~/.gemini/tmp/<slug>/chats/session-<time>-<hex>.jsonl`; `tmp/<slug>/.project_root` holds the folder; line 0 `{sessionId, projectHash (sha256 of cwd as typed), startTime, lastUpdated, kind}`, then `{id, timestamp, type, content}` and `{"$set":{"lastUpdated"}}` lines. `~/.gemini/projects.json` maps lowercased cwd to slug.
+- The test run ended in an error (Gemini may need sign-in), so a working-to-done title sequence is still unobserved.
+
 ## Open questions
 - Codex must run as `codex --no-daemon` under hc (from hc's manual).
 - Codex, OpenCode and Copilot status reporting not yet verified.

@@ -135,3 +135,21 @@ def test_antigravity_stale_running_is_idle(tmp_path):
     make_agy_db(db, [("old", "", "x", "2026-01-01T00:00:00Z", "[]", "CASCADE_RUN_STATUS_RUNNING", 1)])
     (s,) = scan_antigravity(tmp_path / ".gemini/antigravity")
     assert s.state == "idle"
+
+
+def test_gemini_cli_jsonl_sessions(tmp_path):
+    from agentrator_connector.providers import scan_gemini
+
+    slug = tmp_path / ".gemini/tmp/shop"
+    (slug / "chats").mkdir(parents=True)
+    (slug / ".project_root").write_text("C:\\work\\shop")
+    write_jsonl(slug / "chats/session-2026-12-17T16-30-abcd1234.jsonl", [
+        {"sessionId": "g-1", "projectHash": "x", "startTime": "2026-12-17T16:30:00Z", "lastUpdated": "2026-12-17T16:30:01Z", "kind": "main"},
+        {"id": "m1", "timestamp": "2026-12-17T16:30:02Z", "type": "user", "content": [{"text": "Explain the cart"}]},
+        {"id": "m2", "timestamp": "2026-12-17T16:30:05Z", "type": "gemini", "content": "Sure"},
+        {"$set": {"lastUpdated": "2026-12-17T16:31:00Z"}},
+    ])
+    (s,) = scan_gemini(tmp_path / ".gemini/tmp")
+    assert (s.id, s.project_path, s.title) == ("g-1", "C:\\work\\shop", "Explain the cart")
+    from datetime import datetime, timezone
+    assert s.updated_at == datetime(2026, 12, 17, 16, 31, tzinfo=timezone.utc).timestamp()

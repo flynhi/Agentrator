@@ -279,23 +279,52 @@ def scan_opencode(data_dir: Path) -> list[Session]:
 
 
 def scan_gemini(data_dir: Path) -> list[Session]:
-    """Gemini CLI: ~/.gemini/tmp/<project-hash>/chats/session-*.json (project path not stored)."""
+    """Gemini CLI: ~/.gemini/tmp/<slug>/chats/session-*.jsonl (current) or *.json (older).
+
+    ``tmp/<slug>/.project_root`` holds the project folder. JSONL line 0 is
+    ``{sessionId, projectHash, startTime, lastUpdated, kind}``; later lines are
+    messages ``{id, timestamp, type: user|gemini|error|info, content}`` or
+    ``{"$set": {"lastUpdated": ...}}`` patches.
+    """
     root = data_dir
     if not root.is_dir():
         return []
+    roots: dict[Path, str | None] = {}
+
+    def project_of(chat: Path) -> str | None:
+        slug_dir = chat.parent.parent
+        if slug_dir not in roots:
+            try:
+                roots[slug_dir] = (slug_dir / ".project_root").read_text(encoding="utf-8").strip() or None
+            except OSError:
+                roots[slug_dir] = None
+        return roots[slug_dir]
+
+    files = list(root.glob("*/chats/*.jsonl")) + list(root.glob("*/chats/*.json"))
     sessions = []
-    for path, mtime in _newest(root.glob("*/chats/*.json")):
-        title = None
-        try:
-            obj = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-            for m in obj.get("messages", [])[:20]:
-                if m.get("type") == "user":
-                    title = _title(_text_of(m.get("content")))
-                    break
-            sid = obj.get("sessionId") or path.stem
-        except (OSError, json.JSONDecodeError, AttributeError):
-            sid = path.stem
-        sessions.append(Session("gemini", sid, None, title, mtime, str(path)))
+    for path, mtime in _newest(iter(files)):
+        sid, title, updated = path.stem, None, mtime
+        if path.suffix == ".jsonl":
+            for obj in _head_json_lines(path, limit=400):
+                if "sessionId" in obj:
+                    sid = obj["sessionId"]
+                    updated = _parse_time(obj.get("lastUpdated"), updated)
+                elif "$set" in obj and isinstance(obj["$set"], dict):
+                    updated = _parse_time(obj["$set"].get("lastUpdated"), updated)
+                elif title is None and obj.get("type") == "user":
+                    title = _title(_text_of(obj.get("content")))
+        else:
+            try:
+                obj = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+                for m in obj.get("messages", [])[:20]:
+                    if m.get("type") == "user":
+                        title = _title(_text_of(m.get("content")))
+                        break
+                sid = obj.get("sessionId") or sid
+                updated = _parse_time(obj.get("lastUpdated"), updated)
+            except (OSError, json.JSONDecodeError, AttributeError):
+                pass
+        sessions.append(Session("gemini", sid, project_of(path), title, updated, str(path)))
     return sessions
 
 

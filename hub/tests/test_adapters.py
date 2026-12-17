@@ -143,6 +143,8 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
          "name": None, "title": "Claude Code",
          "status": {"state": "blocked", "app": "claude-code", "msg": "Allow npm install?", "kind": "permission"},
          "foreground": {"name": "pwsh.exe", "cwd": "C:\\Users\\me"}},
+        {"address": "t11", "agent": "C:\\Program Files\\PowerShell\\7\\pwsh.exe", "cwd": "C:\\work\\docs", "state": "live", "turn": 1,
+         "name": None, "title": "◇  Ready (docs)" + " " * 60, "status": None, "foreground": {"name": "pwsh.exe"}},
     ]
     state_file.write_text(json.dumps({"terminals": terminals}))
     monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
@@ -163,6 +165,16 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
         assert ids["desk-t9"]["state"] == "blocked" and ids["desk-t9"]["state_message"] == "Allow npm install?"
         assert ids["desk-t9"]["name"] == "Claude Code t9"
         assert ids["desk-t9"]["project"] == "api"  # launch folder, not the wrapping shell's
+        # Gemini CLI reports nothing to Herdr; its window title gives the state.
+        assert ids["desk-t11"]["state"] == "idle" and ids["desk-t11"]["name"] == "gemini t11"
+        st = json.loads(state_file.read_text())
+        st["terminals"][3]["title"] = "✦  Thinking about docs"
+        state_file.write_text(json.dumps(st))
+
+        async def gemini_working():
+            return (await c.get("/agents/desk-t11")).json()["state"] == "working"
+
+        await eventually(gemini_working)
 
         r = await c.post("/agents/desk-t8/commands", json={"type": "dispatch", "payload": {"instructions": "fix checkout"}})
         task_id = r.json()["payload"]["task_id"]

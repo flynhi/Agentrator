@@ -12,7 +12,7 @@ Build Agentrator in three stages (hub core, dashboard, end-to-end demo). See [CO
 
 - 2026-12-17: Stage 01 hub core built: `hub/` (FastAPI, NATS, SQLite, ntfy), `connector/` (SDK, herdr bridge, hooks, provider auto-detection with combined projects and sessions). 20 tests pass with a real nats-server (`uv run pytest`).
 
-- 2026-12-17: Read-only study of Herdr App on the owner's PC ([references/herdr-app.md](references/herdr-app.md)); bridge now supports `hc`, including its live event stream. Antigravity detection, session reading and live working/done tracking added; Codex and OpenCode readers updated to the formats on the owner's PC. 26 tests pass.
+- 2026-12-17: Read-only study of Herdr App on the owner's PC ([references/herdr-app.md](references/herdr-app.md)); bridge now supports `hc`, including its live event stream. Antigravity detection, session reading and live working/done tracking added; Codex and OpenCode readers updated to the formats on the owner's PC. Gemini CLI sessions read and its state guessed from its window title. 28 tests pass.
 
 ## Next step
 Stage 02, dashboard: [stages/02_dashboard/CONTEXT.md](stages/02_dashboard/CONTEXT.md). Include a Projects view built on `GET /inventory/projects`.
