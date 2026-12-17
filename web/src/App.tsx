@@ -1,0 +1,107 @@
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Bell, BellOff, FolderKanban, LayoutDashboard, Users } from "lucide-react";
+
+import { HUB_URL } from "@/lib/api";
+import { connectHub, useHub, type View } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { needsAttention } from "@/components/status";
+import { AgentSidebar } from "@/views/AgentSidebar";
+import { AgentDetail } from "@/views/AgentDetail";
+import { Overview } from "@/views/Overview";
+import { ProjectsView } from "@/views/ProjectsView";
+import { FleetView } from "@/views/FleetView";
+
+const NAV: { id: View; label: string; icon: typeof Users }[] = [
+  { id: "agents", label: "Agents", icon: LayoutDashboard },
+  { id: "projects", label: "Projects", icon: FolderKanban },
+  { id: "fleet", label: "Fleet", icon: Users },
+];
+
+export default function App() {
+  const qc = useQueryClient();
+  const view = useHub((s) => s.view);
+  const setView = useHub((s) => s.setView);
+  const selected = useHub((s) => s.selectedAgentId);
+  const select = useHub((s) => s.select);
+  const connection = useHub((s) => s.connection);
+  const attention = useHub((s) => Object.values(s.agents).filter((a) => needsAttention(a.state)).length);
+  const notify = useHub((s) => s.notify);
+  const setNotify = useHub((s) => s.setNotify);
+
+  useEffect(() => connectHub(qc), [qc]);
+  useEffect(() => {
+    document.title = attention ? `(${attention}) Agentrator` : "Agentrator";
+  }, [attention]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "1") setView("agents");
+      if (e.key === "2") setView("projects");
+      if (e.key === "3") setView("fleet");
+      if (e.key === "Escape") select(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setView, select]);
+
+  const toggleNotify = async () => {
+    if (!notify && typeof Notification !== "undefined" && Notification.permission !== "granted") {
+      if ((await Notification.requestPermission()) !== "granted") return;
+    }
+    setNotify(!notify);
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex h-11 shrink-0 items-center gap-4 border-b px-3">
+        <button onClick={() => select(null)} className="flex items-center gap-2 font-semibold">
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-5" />
+          Agentrator
+        </button>
+        <nav className="flex gap-0.5">
+          {NAV.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => setView(id)}
+              className={cn(
+                "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground",
+                view === id && "bg-muted text-foreground",
+              )}
+            >
+              <Icon className="size-3.5" />
+              {label}
+              {id === "agents" && attention > 0 && (
+                <span className="rounded-full bg-warning/20 px-1.5 text-10 font-semibold text-warning">{attention}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+          <button onClick={toggleNotify} title={notify ? "Desktop alerts on" : "Desktop alerts off"} className="hover:text-foreground">
+            {notify ? <Bell className="size-4" /> : <BellOff className="size-4" />}
+          </button>
+          <span className="flex items-center gap-1.5" title={HUB_URL}>
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                connection === "live" ? "bg-success" : connection === "connecting" ? "bg-warning" : "bg-destructive",
+              )}
+            />
+            {connection === "live" ? "Live" : connection === "connecting" ? "Connecting" : "Hub unreachable"}
+          </span>
+        </div>
+      </header>
+      <main className="flex min-h-0 flex-1">
+        {view === "agents" && (
+          <>
+            <AgentSidebar />
+            {selected ? <AgentDetail agentId={selected} /> : <Overview />}
+          </>
+        )}
+        {view === "projects" && <ProjectsView />}
+        {view === "fleet" && <FleetView />}
+      </main>
+    </div>
+  );
+}

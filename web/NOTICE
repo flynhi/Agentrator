@@ -1,0 +1,20 @@
+Agentrator dashboard
+Copyright 2026 the Agentrator authors. Licensed under the Apache License 2.0.
+
+This product includes software from third parties:
+
+omnigent (https://github.com/omnigent-ai/omnigent)
+Copyright (2026) Databricks, Inc. Apache License 2.0 (LICENSES/omnigent-LICENSE).
+Adapted files, each marked with a header:
+  - src/components/ui/badge.tsx     (modified: removed Radix Slot / asChild)
+  - src/components/ui/textarea.tsx  (modified: removed analytics hook)
+  - src/components/ui/card.tsx      (unmodified apart from header)
+  - src/components/ui/kbd.tsx       (unmodified apart from header)
+  - src/components/ui/spinner.tsx   (unmodified apart from header)
+  - src/lib/utils.ts                (cn helper, modified)
+
+t3code (https://github.com/pingdotgg/t3code)
+Copyright (c) 2026 T3 Tools Inc. MIT License (LICENSES/t3code-LICENSE).
+The status dot with ping ring in src/components/status.tsx follows the pattern of
+t3code's ConnectionStatusDot. Agentrator is not affiliated with or endorsed by
+T3 Tools Inc. and uses none of its names, logos or icons.

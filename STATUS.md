@@ -14,8 +14,10 @@ Build Agentrator in three stages (hub core, dashboard, end-to-end demo). See [CO
 
 - 2026-12-17: Read-only study of Herdr App on the owner's PC ([references/herdr-app.md](references/herdr-app.md)); bridge now supports `hc`, including its live event stream. Antigravity detection, session reading and live working/done tracking added; Codex and OpenCode readers updated to the formats on the owner's PC. Gemini CLI sessions read and its state guessed from its window title. 28 tests pass.
 
+- 2026-12-17: Stage 02 dashboard built in `web/` (Agents, Projects, Fleet views; live over WebSocket; desktop alerts). Served by the hub at `/ui/`. Checked with Playwright against `examples/demo_agents.py`; no console errors.
+
 ## Next step
-Stage 02, dashboard: [stages/02_dashboard/CONTEXT.md](stages/02_dashboard/CONTEXT.md). Include a Projects view built on `GET /inventory/projects`.
+Stage 03, end to end: [stages/03_end-to-end/CONTEXT.md](stages/03_end-to-end/CONTEXT.md). Run it on the owner's Windows PC with Herdr App.
 
 ## Decisions
 Recorded in [references/architecture.md](references/architecture.md#decisions).

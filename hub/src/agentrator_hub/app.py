@@ -16,6 +16,8 @@ from typing import Any
 import nats
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from nats.aio.client import Client as NATS
 from pydantic import BaseModel, Field
 
@@ -37,6 +39,14 @@ from .store import Store
 log = logging.getLogger(__name__)
 
 
+def _default_web_dir() -> str | None:
+    """The built dashboard (web/dist) when running from a source checkout."""
+    from pathlib import Path
+
+    candidate = Path(__file__).resolve().parents[3] / "web" / "dist"
+    return str(candidate) if (candidate / "index.html").is_file() else None
+
+
 @dataclass
 class Settings:
     nats_url: str = field(default_factory=lambda: os.environ.get("AGENTRATOR_NATS_URL", "nats://127.0.0.1:4222"))
@@ -46,6 +56,7 @@ class Settings:
     api_token: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_API_TOKEN") or None)
     ntfy_url: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_NTFY_URL") or None)
     ntfy_token: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_NTFY_TOKEN") or None)
+    web_dir: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_WEB_DIR") or _default_web_dir())
     cors_origins: list[str] = field(
         default_factory=lambda: [o for o in os.environ.get("AGENTRATOR_CORS_ORIGINS", "*").split(",") if o]
     )
@@ -439,6 +450,13 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         if provider:
             projects = [p for p in projects if provider in p.get("providers", [])]
         return projects[:limit]
+
+    if settings.web_dir:
+        app.mount("/ui", StaticFiles(directory=settings.web_dir, html=True), name="ui")
+
+        @app.get("/", include_in_schema=False)
+        async def root() -> RedirectResponse:
+            return RedirectResponse("/ui/")
 
     @app.websocket("/events")
     async def events(ws: WebSocket) -> None:

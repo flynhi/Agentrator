@@ -43,7 +43,7 @@ def nats_url() -> str:
 async def hub(nats_url, tmp_path) -> AsyncIterator[dict]:
     from agentrator_hub import Settings, create_app
 
-    settings = Settings(nats_url=nats_url, db_path=str(tmp_path / "hub.db"), offline_after=1.0, sweep_interval=0.2, api_token=None, ntfy_url=None)
+    settings = Settings(nats_url=nats_url, db_path=str(tmp_path / "hub.db"), offline_after=1.0, sweep_interval=0.2, api_token=None, ntfy_url=None, web_dir=None)
     app = create_app(settings)
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on", timeout_graceful_shutdown=2))
