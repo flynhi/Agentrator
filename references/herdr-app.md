@@ -25,7 +25,15 @@ Errors: stderr `{"error":{"kind","message","hint"}}`. Exit codes: 3 not_found, 5
 
 Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 
+## Confirmed with a live Claude Code tab (Claude Code 2.1.351)
+- Claude Code reports status with no hook or setup: `hc get` shows `"status":{"app":"claude-code","state":"idle"}`, `"reported":true`, `"title":"Claude Code"`.
+- In `hc ls`, a reporting terminal shows `"status":"idle"` (plain word) and `"agent":"claude-code"`; non-reporting terminals omit `status` and show the executable path.
+- On Windows `foreground.name` is the wrapping `pwsh.exe`, not claude, and `foreground.cwd` is the shell's folder. The bridge identifies agents by `status.app` and uses `cwd` (launch folder) for the project.
+- `name` is null for tabs opened in the app; the address (`t9`) is the stable id.
+- Closed shells stay listed as `state: finished, reason: killed`.
+
 ## Open questions
-- Whether Claude Code and Codex report OSC 7501 status under Herdr App. If not, `status` stays null and the bridge shows `unknown`, detecting finished turns from `turn`. Check by launching one agent in Herdr App and running `hc get <t> --json`.
 - Codex must run as `codex --no-daemon` under hc (from hc's manual).
+- Codex, OpenCode and Copilot status reporting not yet verified.
+- No `event` notification sampled yet (nothing changed during capture).
 - Switching from polling to `hc events --json` would cut process spawns; event payload fields are not in the schema yet.

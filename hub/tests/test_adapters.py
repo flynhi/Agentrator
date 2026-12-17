@@ -139,9 +139,10 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
          "name": None, "status": None, "foreground": {"name": "pwsh.exe", "cwd": "C:\\Users\\me"}},
         {"address": "t8", "agent": "C:\\Users\\me\\.local\\bin\\claude.exe", "cwd": "C:\\work\\shop", "state": "live", "turn": 3,
          "name": None, "status": None, "foreground": {"name": "claude.exe", "cwd": "C:\\work\\shop"}},
-        {"address": "t9", "agent": "codex.exe", "cwd": "C:\\work\\api", "state": "live", "turn": 1, "name": "api-bot",
-         "status": {"state": "blocked", "app": "codex", "msg": "Allow npm install?", "kind": "permission"},
-         "foreground": {"name": "codex.exe", "cwd": "C:\\work\\api"}},
+        {"address": "t9", "agent": "C:\\Program Files\\PowerShell\\7\\pwsh.exe", "cwd": "C:\\work\\api", "state": "live", "turn": 1,
+         "name": None, "title": "Claude Code",
+         "status": {"state": "blocked", "app": "claude-code", "msg": "Allow npm install?", "kind": "permission"},
+         "foreground": {"name": "pwsh.exe", "cwd": "C:\\Users\\me"}},
     ]
     state_file.write_text(json.dumps({"terminals": terminals}))
     monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
@@ -160,7 +161,8 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
         assert ids["desk-t8"]["project"] == "shop" and ids["desk-t8"]["adapter"] == "herdr-app"
         assert ids["desk-t8"]["state"] == "unknown"  # claude never reported a status
         assert ids["desk-t9"]["state"] == "blocked" and ids["desk-t9"]["state_message"] == "Allow npm install?"
-        assert ids["desk-t9"]["name"] == "api-bot"
+        assert ids["desk-t9"]["name"] == "Claude Code t9"
+        assert ids["desk-t9"]["project"] == "api"  # launch folder, not the wrapping shell's
 
         r = await c.post("/agents/desk-t8/commands", json={"type": "dispatch", "payload": {"instructions": "fix checkout"}})
         task_id = r.json()["payload"]["task_id"]

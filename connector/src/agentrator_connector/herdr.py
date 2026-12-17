@@ -52,6 +52,7 @@ AGENT_EXECUTABLES = frozenset(
     {
         "claude", "codex", "opencode", "gemini", "cursor-agent", "copilot", "qwen", "kimi", "grok",
         "goose", "aider", "amp", "droid", "devin", "pi", "kiro-cli", "kiro", "omp", "cline", "hermes",
+        "claude-code",
     }
 )
 
@@ -148,20 +149,26 @@ class HcBackend:
             address = t.get("address")
             if not address:
                 continue
-            detail = t
-            if "status" not in t or "foreground" not in t:
-                try:
-                    detail = await self.call("get", self._t(address), "--json")
-                except HerdrError as exc:
-                    if exc.kind == "not_found":
-                        continue
-                    raise
+            # In `ls`, a terminal whose program reports status has `status` as a plain
+            # word and `agent` set to the app name (e.g. "claude-code"); others show
+            # the launched executable. Skip plain shells without spawning `hc get`.
+            listed_kind = _exe_name(t.get("agent"))
+            if not t.get("status") and listed_kind not in AGENT_EXECUTABLES:
+                continue
+            try:
+                detail = await self.call("get", self._t(address), "--json")
+            except HerdrError as exc:
+                if exc.kind == "not_found":
+                    continue
+                raise
             status_obj = detail.get("status") if isinstance(detail.get("status"), dict) else None
+            if status_obj is None and isinstance(t.get("status"), str):
+                status_obj = {"state": t["status"], "app": t.get("agent")}
             fg = detail.get("foreground") or {}
-            kind = (status_obj or {}).get("app") or _exe_name(fg.get("name") or (fg.get("argv") or [None])[0]) or _exe_name(detail.get("agent"))
-            if status_obj is None and kind not in AGENT_EXECUTABLES:
-                continue  # a plain shell or server, not an agent
-            name = detail.get("name") or (status_obj or {}).get("title") or f"{kind} {address}"
+            # On Windows the foreground is often the wrapping shell, so trust the
+            # reported app first, then the listed agent.
+            kind = (status_obj or {}).get("app") or listed_kind or "agent"
+            name = detail.get("name") or f"{detail.get('title') or kind} {address}"
             agents.append(
                 HerdrAgent(
                     key=address,
@@ -170,7 +177,7 @@ class HcBackend:
                     kind=kind or "agent",
                     status=(status_obj or {}).get("state") or "unknown",
                     completion=detail.get("turn"),
-                    cwd=fg.get("cwd") or detail.get("cwd") or "",
+                    cwd=detail.get("cwd") or fg.get("cwd") or "",
                     metadata={
                         "address": address,
                         "where": detail.get("where"),

@@ -21,8 +21,15 @@ def save():
 
 if args[:1] == ["ls"]:
     # like real hc: ls gives a summary without status/foreground
-    print(json.dumps({"hidden_finished": 0, "terminals": [
-        {k: t[k] for k in ("address", "agent", "cwd", "state", "turn") if k in t} for t in state["terminals"]]}))
+    # like real hc: status flattened to its state word, agent becomes the reporting app
+    out = []
+    for t in state["terminals"]:
+        row = {k: t[k] for k in ("address", "agent", "cwd", "state", "turn") if k in t}
+        if t.get("status"):
+            row["status"] = t["status"]["state"]
+            row["agent"] = t["status"].get("app") or row.get("agent")
+        out.append(row)
+    print(json.dumps({"hidden_finished": 0, "terminals": out}))
 elif args[:1] == ["get"]:
     print(json.dumps(find(args[1])))
 elif args[:1] == ["send"]:
