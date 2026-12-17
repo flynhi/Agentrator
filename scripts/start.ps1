@@ -27,6 +27,8 @@ function Need($cmd, $hint) {
   if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd not found. $hint" }
 }
 Need uv "Install it: powershell -c `"irm https://astral.sh/uv/install.ps1 | iex`""
+$free = (Get-PSDrive (Split-Path -Qualifier $Root).TrimEnd(':')).Free
+if ($free -lt 1GB) { throw ("Only {0:N0} MB free on this drive. Free some space first (Agentrator needs about 200 MB, plus room for logs)." -f ($free / 1MB)) }
 
 Push-Location $Root
 try {
@@ -57,7 +59,15 @@ try {
     # Dashboard build (needs Node.js; skipped if already built)
     if (-not (Test-Path (Join-Path $Root "web\dist\index.html"))) {
       if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Push-Location (Join-Path $Root "web"); npm install --silent; npm run build --silent; Pop-Location
+        Push-Location (Join-Path $Root "web")
+        try {
+          # --include=dev: the build tools are devDependencies, which npm skips when NODE_ENV=production
+          npm ci --include=dev --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed ($LASTEXITCODE)" }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "dashboard build failed ($LASTEXITCODE)" }
+        } catch { Write-Warning "Dashboard not built: $_. The API still works." }
+        finally { Pop-Location }
       } else { Write-Warning "Node.js not found: the API runs, but the dashboard isn't built." }
     }
 
