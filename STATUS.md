@@ -8,6 +8,8 @@ Build Agentrator in three stages (hub core, dashboard, end-to-end demo). See [CO
 ## Completed
 - 2026-12-17: Workspace set up with the agent-architect `work-start` method (AGENTS.md, CONTEXT.md, stage contracts, references). Skill copied from flynhi/agent-architect at commit e1178f4 into `.claude/skills/work-start/`.
 
+- 2026-12-17: Researched herdr, omnigent and similar tools; see [references/landscape.md](references/landscape.md). herdr adopted as execution-side adapter, ntfy for push.
+
 ## Next step
 Stage 01, hub core: [stages/01_hub-core/CONTEXT.md](stages/01_hub-core/CONTEXT.md).
 
@@ -15,7 +17,7 @@ Stage 01, hub core: [stages/01_hub-core/CONTEXT.md](stages/01_hub-core/CONTEXT.m
 Recorded in [references/architecture.md](references/architecture.md#decisions).
 
 ## Open questions
-- The owner mentioned a second reference to "combine with" omnigent's UI; it has not been named yet. Ask before finalizing stage 02.
+- None.
 
 ## Blockers
 None.

@@ -18,6 +18,7 @@ Agentrator is a lightweight **Agent Command & Dispatch Hub** (an "agent conducto
 ## Shared references
 - [references/architecture.md](references/architecture.md): principles, components, message contract, and recorded decisions.
 - [references/ui-reference.md](references/ui-reference.md): what to adapt from omnigent's UI and the license rules for doing so.
+- [references/landscape.md](references/landscape.md): researched open-source tools, licenses, and what Agentrator takes from each.
 
 ## Rules for every agent
 - Keep one home per fact. Decisions go in `references/architecture.md`; progress goes in `STATUS.md`.

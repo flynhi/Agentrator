@@ -16,5 +16,10 @@ React 18, Vite, Tailwind CSS 4, zustand (client state), TanStack React Query (se
 - Ship omnigent's `LICENSE` text alongside copied code (`web/LICENSES/omnigent-LICENSE`).
 - Do not use the Omnigent name, logo, or mascot. Agentrator has its own name and brand.
 
-## Second reference
-The owner said to combine omnigent's UI with another source that has not been named yet. Check `STATUS.md` open questions.
+## Second reference: herdr (UX patterns, not code)
+Source: https://github.com/herdrdev/herdr. License: Apache 2.0. It is a Rust terminal UI, so we borrow patterns rather than components:
+- Sidebar that rolls agent state up to each project, so the project needing attention stands out.
+- State badges `working`, `blocked`, `done`, `idle`, with a "done but unseen" marker per viewer.
+- A combined agent list across machines, each machine reconnecting independently.
+- Notification when an agent finishes or needs a decision.
+- Keyboard-first navigation with full mouse support.

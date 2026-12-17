@@ -1,7 +1,7 @@
 # 01_hub-core — broker, hub API, and agent connector
 
 ## Inputs
-- Reference (stable): `references/architecture.md` (principles, components, message contract, decisions)
+- Reference (stable): `references/architecture.md` (principles, components, message contract, decisions), `references/landscape.md` (herdr and agent-dashboard rows only)
 - Working (this run): none; this is the first build stage.
 
 Do not load: `stages/02_dashboard/`, `stages/03_end-to-end/`, `references/ui-reference.md`, `.claude/skills/` beyond the work-start skill.
@@ -12,7 +12,7 @@ Do not load: `stages/02_dashboard/`, `stages/03_end-to-end/`, `references/ui-ref
    - `GET /agents`, `GET /agents/{id}`, `GET /agents/{id}/tasks`
    - `POST /agents/{id}/commands` (dispatch, pause, resume, restart, cancel) and `POST /broadcast/commands`
    - `GET /events` WebSocket streaming every agent event
-3. Build `connector/`: Python package with an `AgentConnector` class (register, heartbeat loop, command handlers via decorators, task progress reporting) and a CLI sidecar mode that wraps an existing command-line agent.
+3. Build `connector/`: one process per machine with three adapters: herdr (via `herdr agent list/get/prompt/wait` and event subscriptions), hooks (Claude Code / Codex hook scripts that post state), and an `AgentConnector` Python SDK. Add an ntfy notifier for `done`, `blocked` and `error`.
 4. Add tests with pytest, using a real NATS server (`nats-server -js`) started by a fixture.
 5. Update `STATUS.md`.
 
