@@ -41,10 +41,14 @@ Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 - A finished turn reports `done`; the app shows idle only after the user looks.
 - The bridge runs `hc events --json` and re-reads agents on any non-label event; polling drops to every 15 s as a safety net.
 
+## Blocked and exit (observed)
+- Blocked: `{"app":"antigravity","state":"blocked","kind":"permission","msg":"Approve Bash: <command, truncated>"}`; `hc send` refuses it without `--force`. The bridge forwards `msg` so the hub shows what needs approval.
+- Agent exits back to the shell: a `status` event with `status: null` (terminal stays `live`); `hc ls` then shows the shell path and no status, so the bridge drops the agent (hub marks it offline).
+- The Google Gemini desktop app runs outside Herdr and has no hc terminal; only Gemini CLI could be tracked.
+
 ## Open questions
 - Codex must run as `codex --no-daemon` under hc (from hc's manual).
 - Codex, OpenCode and Copilot status reporting not yet verified.
-- No `blocked` sample yet (expect `status.kind` permission/question/auth and `msg`).
 - Switching from polling to `hc events --json` would cut process spawns; event payload fields are not in the schema yet.
 
 ## Other agents on the owner's PC (2026-12-17, read-only)
