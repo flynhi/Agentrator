@@ -35,7 +35,9 @@ class SessionStateWatcher:
         interval: float = 5.0,
         active_window: float = 2 * 3600,
         clock: Callable[[], float] = time.time,
+        skip_provider: Callable[[str], bool] | None = None,
     ) -> None:
+        self.skip_provider = skip_provider
         self.nc = nc
         self.machine = machine
         self.specs = [s for s in catalog if s.id in providers and s.scanner and s.data_dir]
@@ -71,7 +73,7 @@ class SessionStateWatcher:
         now = self.clock()
         sessions = await asyncio.to_thread(self._sessions)
         for s in sessions:
-            if s.state is None:
+            if s.state is None or (self.skip_provider and self.skip_provider(s.provider)):
                 continue
             aid = make_agent_id(self.machine, s.provider, s.id[:12])
             prev = self.known.get(aid)

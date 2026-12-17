@@ -186,7 +186,13 @@ def _run(args: argparse.Namespace) -> int:
             logging.info("herdr not found: agents report through hooks or the SDK")
         from .watchers import SessionStateWatcher
 
-        watcher = SessionStateWatcher(nc, machine)
+        def tracked_by_herdr(provider: str) -> bool:
+            # Herdr's live status is better than the session store; avoid showing twice.
+            if bridge_task is None:
+                return False
+            return any(provider in (t.agent.kind or "") for t in bridge.agents.values())
+
+        watcher = SessionStateWatcher(nc, machine, skip_provider=tracked_by_herdr)
         watcher_task = asyncio.create_task(watcher.run())
         try:
             while not stop.is_set():

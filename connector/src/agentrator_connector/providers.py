@@ -300,6 +300,8 @@ def scan_gemini(data_dir: Path) -> list[Session]:
 
 
 _AGY_STATES = {"CASCADE_RUN_STATUS_RUNNING": "working", "CASCADE_RUN_STATUS_IDLE": "idle"}
+# Antigravity can leave a crashed or closed conversation marked RUNNING for hours.
+AGY_STALE_RUNNING = 300.0
 
 
 def scan_antigravity(data_dir: Path) -> list[Session]:
@@ -330,9 +332,12 @@ def scan_antigravity(data_dir: Path) -> list[Session]:
                 state = "working"
             if r.get("killed"):
                 state = "idle"
+            updated = _parse_time(r.get("last_modified_time"), fallback)
+            if state == "working" and time.time() - updated > AGY_STALE_RUNNING:
+                state = "idle"
             s = Session(
                 "antigravity", str(cid), project, _title(r.get("title")) or _title(r.get("preview")),
-                _parse_time(r.get("last_modified_time"), fallback), str(db), state,
+                updated, str(db), state,
             )
             prev = merged.get(s.id)
             # The CLI copy can say RUNNING while the shared one still says IDLE.

@@ -89,13 +89,17 @@ def make_agy_db(path: Path, rows: list[tuple]) -> None:
 def test_antigravity_reads_both_dbs_and_prefers_running(tmp_path):
     from agentrator_connector.providers import scan_antigravity
 
+    import time as _t
+
+    now = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(_t.time() - 10))
+    later = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())
     shared = tmp_path / ".gemini/antigravity/conversation_summaries.db"
     cli = tmp_path / ".gemini/antigravity-cli/conversation_summaries.db"
     make_agy_db(shared, [
-        ("c1", "", "Add login page", "2026-12-17T10:00:00Z", '["file:///C:/work/shop"]', "CASCADE_RUN_STATUS_IDLE", 0),
+        ("c1", "", "Add login page", now, '["file:///C:/work/shop"]', "CASCADE_RUN_STATUS_IDLE", 0),
         ("c2", "Docs", "", "2026-12-16 09:00:00", "[]", "CASCADE_RUN_STATUS_IDLE", 0),
     ])
-    make_agy_db(cli, [("c1", "", "", "2026-12-17T10:00:05Z", "[]", "CASCADE_RUN_STATUS_RUNNING", 0)])
+    make_agy_db(cli, [("c1", "", "", later, "[]", "CASCADE_RUN_STATUS_RUNNING", 0)])
     sessions = {s.id: s for s in scan_antigravity(tmp_path / ".gemini/antigravity")}
     assert sessions["c1"].state == "working"
     assert sessions["c1"].project_path == "C:\\work\\shop"
@@ -122,3 +126,12 @@ def test_opencode_sqlite_and_codex_index(tmp_path):
     write_jsonl(tmp_path / ".codex/session_index.jsonl", [{"id": "abc", "thread_name": "Cart tests", "updated_at": "2026-12-17T12:00:00Z"}])
     (c,) = scan_codex(tmp_path / ".codex")
     assert c.title == "Cart tests" and c.project_path == "/w/shop"
+
+
+def test_antigravity_stale_running_is_idle(tmp_path):
+    from agentrator_connector.providers import scan_antigravity
+
+    db = tmp_path / ".gemini/antigravity/conversation_summaries.db"
+    make_agy_db(db, [("old", "", "x", "2026-01-01T00:00:00Z", "[]", "CASCADE_RUN_STATUS_RUNNING", 1)])
+    (s,) = scan_antigravity(tmp_path / ".gemini/antigravity")
+    assert s.state == "idle"

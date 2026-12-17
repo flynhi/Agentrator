@@ -238,9 +238,10 @@ async def test_hc_events_make_updates_instant(hub, tmp_path, monkeypatch):
         t["status"] = {"state": "working", "app": "claude-code", "msg": "Reading files"}
         state_file.write_text(json.dumps({"terminals": [t]}))
         await eventually(lambda: state("working"), timeout=3)  # poll interval is 60 s
-        t["status"], t["turn"] = {"state": "done", "app": "claude-code"}, 1
+        t["status"], t["turn"] = {"state": "done", "app": "antigravity", "msg": "Here is my private reply"}, 1
         state_file.write_text(json.dumps({"terminals": [t]}))
         await eventually(lambda: state("done"), timeout=3)
+        assert (await c.get("/agents/desk-t9")).json()["state_message"] is None  # reply text not forwarded
         assert bridge.last_event_seq and bridge.last_event_seq >= 3
     finally:
         bridge.stop()

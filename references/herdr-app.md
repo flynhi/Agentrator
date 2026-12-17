@@ -50,7 +50,7 @@ Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 ## Other agents on the owner's PC (2026-12-17, read-only)
 | Tool | Executable | Sessions on disk | Live state on disk | Reports to Herdr |
 |---|---|---|---|---|
-| Antigravity | `agy` (CLI), `antigravity-ide` | `~/.gemini/antigravity/conversation_summaries.db` (+ CLI copy in `~/.gemini/antigravity-cli/`) | yes: `status` RUNNING / IDLE | unknown (Herdr App has a built-in `agy` entry) |
+| Antigravity | `agy` (CLI), `antigravity-ide` | `~/.gemini/antigravity/conversation_summaries.db` (+ CLI copy in `~/.gemini/antigravity-cli/`) | partly: RUNNING appears only in the CLI copy, lags Herdr 1 to 4 s, and can stay stale for hours (ignored after 5 min) | **yes**, `status.app = "antigravity"`; on `done`, `msg` holds the start of the reply (private, not forwarded) |
 | Codex | `codex` (run `--no-daemon` under hc) | `~/.codex/sessions/**/rollout-*.jsonl`, titles in `session_index.jsonl` | no | unknown (named as an example status app) |
 | OpenCode | `opencode` (npm) | `~/.local/share/opencode/opencode.db`, table `session_v2` | yes: `time_busy` / `time_idle` | unknown |
 | Copilot CLI | `copilot` | `~/.copilot/session-state/` (only locks seen) | no | unknown |

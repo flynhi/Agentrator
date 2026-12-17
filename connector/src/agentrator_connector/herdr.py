@@ -422,7 +422,9 @@ class HerdrBridge:
         # While a dispatched task runs the connector owns the state; still surface blocks.
         if conn._running and new_state not in (AgentState.BLOCKED, AgentState.WORKING):
             return
-        message = agent.metadata.get("status_message")
+        # Some apps (Antigravity) put the start of their reply in msg when done;
+        # only forward msg for blocked/working, where it describes the activity.
+        message = agent.metadata.get("status_message") if new_state in (AgentState.BLOCKED, AgentState.WORKING) else None
         if new_state != conn.state or (new_state == AgentState.BLOCKED and message != conn.state_message):
             await conn.set_state(new_state, message)
 
