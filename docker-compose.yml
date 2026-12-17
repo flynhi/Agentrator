@@ -1,0 +1,25 @@
+# Hub + broker in containers. Connectors run on each machine where agents live:
+#   agentrator-connector --nats nats://THIS_HOST:4222 run
+services:
+  nats:
+    image: nats:2.10-alpine
+    ports: ["4222:4222"]
+    restart: unless-stopped
+  hub:
+    build: .
+    environment:
+      AGENTRATOR_NATS_URL: nats://nats:4222
+      # AGENTRATOR_API_TOKEN: change-me
+      # AGENTRATOR_NTFY_URL: https://ntfy.sh/your-private-topic
+    ports: ["8787:8787"]
+    volumes: ["agentrator-data:/data"]
+    depends_on: [nats]
+    restart: unless-stopped
+  demo:
+    profiles: ["demo"]
+    build: .
+    command: ["uv", "run", "--no-sync", "python", "examples/demo_agents.py", "--nats", "nats://nats:4222"]
+    volumes: ["./examples:/app/examples:ro"]
+    depends_on: [hub]
+volumes:
+  agentrator-data:
