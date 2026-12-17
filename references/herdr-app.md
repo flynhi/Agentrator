@@ -32,8 +32,17 @@ Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 - `name` is null for tabs opened in the app; the address (`t9`) is the stable id.
 - Closed shells stay listed as `state: finished, reason: killed`.
 
+## Live events (captured while Claude Code ran two prompts)
+- Every change is `{"jsonrpc":"2.0","method":"event","params":{terminal, seq, type, data}}`; `seq` is global across terminals.
+- `status`: `data = {status:{app,state,msg?}, status_ms, reported, records}`. `msg` appears while working.
+- `turn`: `data = {state, turn}`, sent right after the status event when work ends.
+- `title`: `data = {title}`; `labels`: `data = {labels}` (`herdr.seen` flips 0 → 1 when the tab is viewed).
+- Heartbeat `{method:"heartbeat", params:{seq}}` every 15 s.
+- A finished turn reports `done`; the app shows idle only after the user looks.
+- The bridge runs `hc events --json` and re-reads agents on any non-label event; polling drops to every 15 s as a safety net.
+
 ## Open questions
 - Codex must run as `codex --no-daemon` under hc (from hc's manual).
 - Codex, OpenCode and Copilot status reporting not yet verified.
-- No `event` notification sampled yet (nothing changed during capture).
+- No `blocked` sample yet (expect `status.kind` permission/question/auth and `msg`).
 - Switching from polling to `hc events --json` would cut process spawns; event payload fields are not in the schema yet.

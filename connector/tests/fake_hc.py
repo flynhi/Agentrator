@@ -42,5 +42,17 @@ elif args[:1] == ["interrupt"]:
     state.setdefault("interrupted", []).append(t["address"])
     save()
     print(json.dumps({"outcome": "stopped", "key": "esc"}))
+elif args[:1] == ["events"]:
+    # snapshot, then one status event per change to the state file
+    import time
+    print(json.dumps({"channel": None, "seq": 1, "terminals": state["terminals"]}), flush=True)
+    seq, last = 1, os.path.getmtime(path)
+    for _ in range(600):
+        time.sleep(0.05)
+        m = os.path.getmtime(path)
+        if m != last:
+            last = m
+            seq += 1
+            print(json.dumps({"jsonrpc": "2.0", "method": "event", "params": {"terminal": "t?", "seq": seq, "type": "status", "data": {}}}), flush=True)
 else:
     sys.exit(2)

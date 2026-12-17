@@ -12,7 +12,7 @@ Build Agentrator in three stages (hub core, dashboard, end-to-end demo). See [CO
 
 - 2026-12-17: Stage 01 hub core built: `hub/` (FastAPI, NATS, SQLite, ntfy), `connector/` (SDK, herdr bridge, hooks, provider auto-detection with combined projects and sessions). 20 tests pass with a real nats-server (`uv run pytest`).
 
-- 2026-12-17: Read-only study of Herdr App on the owner's PC ([references/herdr-app.md](references/herdr-app.md)); bridge now supports `hc`. 22 tests pass.
+- 2026-12-17: Read-only study of Herdr App on the owner's PC ([references/herdr-app.md](references/herdr-app.md)); bridge now supports `hc`, including its live event stream. 23 tests pass.
 
 ## Next step
 Stage 02, dashboard: [stages/02_dashboard/CONTEXT.md](stages/02_dashboard/CONTEXT.md). Include a Projects view built on `GET /inventory/projects`.
@@ -22,7 +22,7 @@ Recorded in [references/architecture.md](references/architecture.md#decisions).
 
 ## Open questions
 - Session readers exist for Claude Code, Codex, OpenCode and Gemini CLI; other providers are detected but their sessions are not read yet.
-- Not yet run end to end on the owner's Windows PC. Unknown whether Claude Code and Codex report status to Herdr App (see herdr-app.md).
+- Not yet run end to end on the owner's Windows PC. Claude Code reports status to Herdr App with no setup (confirmed); Codex, OpenCode, Copilot not yet checked.
 
 ## Blockers
 None.

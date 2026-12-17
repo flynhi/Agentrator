@@ -22,12 +22,14 @@ one hub agent per herdr agent and turns hub commands into CLI calls:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import platform
 import shutil
 from dataclasses import dataclass, field
+from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
 import nats
@@ -194,6 +196,28 @@ class HcBackend:
     async def interrupt(self, target: str) -> None:
         await self.call("interrupt", target)
 
+    async def events(self) -> AsyncIterator[dict[str, Any]]:
+        """Stream ``hc events --json``: a snapshot line, then JSON-RPC ``event`` and
+        ``heartbeat`` notifications. Event params are ``{terminal, seq, type, data}``
+        with type status, turn, title, labels, created, finished, removed, ..."""
+        argv = [self.bin, "events", "--json"]
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        try:
+            assert proc.stdout is not None
+            while line := await proc.stdout.readline():
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(msg, dict):
+                    yield msg
+        finally:
+            if proc.returncode is None:
+                proc.terminate()
+                await proc.wait()
+
 
 class HerdrTuiBackend:
     """The herdr terminal multiplexer (``herdr``)."""
@@ -267,8 +291,15 @@ class HerdrBridge:
         poll_interval: float = 2.0,
         heartbeat_interval: float = 5.0,
         task_timeout: float | None = None,
+        use_events: bool = True,
+        event_poll_interval: float = 15.0,
     ) -> None:
         self.backend = backend
+        # With a live event stream, polling is only a safety net.
+        self.use_events = use_events and hasattr(backend, "events")
+        self.event_poll_interval = event_poll_interval
+        self._wake = asyncio.Event()
+        self.last_event_seq: int | None = None
         self.nats_url = nats_url
         self.machine = machine or platform.node()
         self.poll_interval = poll_interval
@@ -280,17 +311,25 @@ class HerdrBridge:
 
     async def run(self) -> None:
         self._nc = await nats.connect(self.nats_url, name=f"agentrator-{self.backend.name}:{self.machine}")
+        watcher = asyncio.create_task(self._watch_events()) if self.use_events else None
         try:
             while not self._stop.is_set():
+                self._wake.clear()
                 try:
                     await self.poll_once()
                 except HerdrError as exc:
                     log.warning("%s poll failed: %s", self.backend.name, exc)
-                try:
-                    await asyncio.wait_for(self._stop.wait(), self.poll_interval)
-                except asyncio.TimeoutError:
-                    pass
+                interval = self.event_poll_interval if watcher and not watcher.done() else self.poll_interval
+                stop_wait = asyncio.create_task(self._stop.wait())
+                wake_wait = asyncio.create_task(self._wake.wait())
+                await asyncio.wait({stop_wait, wake_wait}, timeout=interval, return_when=asyncio.FIRST_COMPLETED)
+                stop_wait.cancel()
+                wake_wait.cancel()
         finally:
+            if watcher:
+                watcher.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await watcher
             for tracked in list(self.agents.values()):
                 await tracked.connector.stop()
             self.agents.clear()
@@ -298,6 +337,32 @@ class HerdrBridge:
 
     def stop(self) -> None:
         self._stop.set()
+
+    async def _watch_events(self) -> None:
+        """Wake the poll loop whenever herdr reports a change; restart the stream if it ends."""
+        backoff = 1.0
+        while not self._stop.is_set():
+            try:
+                async for msg in self.backend.events():  # type: ignore[attr-defined]
+                    backoff = 1.0
+                    if msg.get("method") == "event":
+                        params = msg.get("params") or {}
+                        seq = params.get("seq")
+                        if isinstance(seq, int):
+                            if self.last_event_seq is not None and seq > self.last_event_seq + 1:
+                                log.debug("missed herdr events %s..%s", self.last_event_seq + 1, seq - 1)
+                            self.last_event_seq = seq
+                        if params.get("type") != "labels":  # "seen" flips don't change agent state
+                            self._wake.set()
+                    elif "terminals" in msg:  # snapshot (initial, or after falling behind)
+                        self.last_event_seq = msg.get("seq")
+                        self._wake.set()
+            except (OSError, HerdrError) as exc:
+                log.warning("herdr event stream failed: %s", exc)
+            if self._stop.is_set():
+                return
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
 
     async def poll_once(self) -> None:
         seen: set[str] = set()

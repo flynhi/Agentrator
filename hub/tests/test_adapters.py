@@ -148,7 +148,7 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
     hc = wrap(tmp_path, "hc", FAKE_HC)
 
-    bridge = HerdrBridge(HcBackend(hc), nats_url=hub["nats_url"], machine="desk", poll_interval=0.1, heartbeat_interval=0.5)
+    bridge = HerdrBridge(HcBackend(hc), nats_url=hub["nats_url"], machine="desk", poll_interval=0.1, use_events=False, heartbeat_interval=0.5)
     run = asyncio.create_task(bridge.run())
     try:
         async def registered():
@@ -215,3 +215,33 @@ async def test_hc_errors_are_reported(tmp_path, monkeypatch):
         assert exc.kind == "not_found"
     else:
         raise AssertionError("expected HerdrError")
+
+
+async def test_hc_events_make_updates_instant(hub, tmp_path, monkeypatch):
+    """With the event stream, a status change shows up long before the next poll."""
+    c = hub["client"]
+    state_file = tmp_path / "hc.json"
+    t = {"address": "t9", "agent": "pwsh.exe", "cwd": "C:\\work\\api", "state": "live", "turn": 0, "name": None,
+         "title": "Claude Code", "status": {"state": "idle", "app": "claude-code"}, "foreground": {"name": "pwsh.exe"}}
+    state_file.write_text(json.dumps({"terminals": [t]}))
+    monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
+    backend = HcBackend(wrap(tmp_path, "hc", FAKE_HC))
+    bridge = HerdrBridge(backend, nats_url=hub["nats_url"], machine="desk", event_poll_interval=60, heartbeat_interval=0.5)
+    run = asyncio.create_task(bridge.run())
+    try:
+        async def state(s):
+            r = await c.get("/agents/desk-t9")
+            return r.status_code == 200 and r.json()["state"] == s
+
+        await eventually(lambda: state("idle"))
+        await asyncio.sleep(0.3)  # let the event stream start
+        t["status"] = {"state": "working", "app": "claude-code", "msg": "Reading files"}
+        state_file.write_text(json.dumps({"terminals": [t]}))
+        await eventually(lambda: state("working"), timeout=3)  # poll interval is 60 s
+        t["status"], t["turn"] = {"state": "done", "app": "claude-code"}, 1
+        state_file.write_text(json.dumps({"terminals": [t]}))
+        await eventually(lambda: state("done"), timeout=3)
+        assert bridge.last_event_seq and bridge.last_event_seq >= 3
+    finally:
+        bridge.stop()
+        await run
