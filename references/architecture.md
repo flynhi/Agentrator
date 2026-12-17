@@ -15,25 +15,34 @@
 | Notifier | Sends phone and desktop push through ntfy when an agent finishes, is blocked, or fails. |
 | Dashboard (`web/`) | Agent list with live status, command composer, task timeline. |
 
-## Message contract (draft, to finalize in stage 01)
-Subjects (`<id>` is a stable agent id chosen at registration):
-- `agentrator.agents.<id>.cmd`: hub to agent. Commands: `dispatch` (start a task), `prompt` (send text to a running agent), `pause`, `resume`, `restart`, `cancel`, `join_team` (tell an agent to coordinate with named agents on a shared project).
-- `agentrator.agents.<id>.events`: agent to hub. Events: `registered`, `heartbeat`, `state_changed`, `task_started`, `task_progress`, `task_done`, `task_failed`.
-- `agentrator.broadcast.cmd`: hub to every agent, for fleet-wide commands.
+## Message contract (final for v0.1, code: `connector/src/agentrator_connector/protocol.py`)
+Subjects (`<id>` matches `[A-Za-z0-9_-]{1,64}`):
+- `agentrator.agents.<id>.cmd`: hub to agent. Commands: `dispatch` {task_id, instructions}, `prompt` {text}, `pause`, `resume`, `restart`, `cancel` {task_id?}, `join_team` {team, members, instructions}.
+- `agentrator.agents.<id>.events`: agent to hub. Events: `registered`, `deregistered`, `heartbeat`, `state_changed`, `command_ack` {status: accepted, rejected, done, failed}, `task_started`, `task_progress`, `task_done`, `task_failed`.
+- `agentrator.machines.<id>.inventory`: connector to hub. Detected providers, projects and sessions on one machine (plain JSON, not an envelope).
 
-Every message is JSON: `{ "id", "type", "agent_id", "ts", "payload" }`. Commands carry a `command_id`; agents acknowledge with an event referencing it.
+Every agent message is JSON: `{ "id", "type", "agent_id", "ts", "command_id", "payload" }`. A command's `id` is its command id; acks carry it as `command_id`.
+
+Fan-out (broadcast, teams) is done by the hub, one command per agent, so every delivery is tracked.
 
 Agent states follow herdr's model plus hub-level states: `working`, `blocked` (needs a decision), `done` (finished, not yet seen), `idle`, `paused`, `offline`, `error`, `unknown`.
 
-Agents are grouped by **project** (repo or folder) and **machine**, so several agents on one project show together.
+Delivery rules:
+- Work commands (`dispatch`, `prompt`, `join_team`) to a paused or offline agent are stored as `queued` and sent on resume or reconnect.
+- Pause is remembered by the hub; an agent that restarts is paused again.
+- Agents that heartbeat are marked `offline` after `AGENTRATOR_OFFLINE_AFTER` seconds (or 3 missed beats). Hook agents send no heartbeats and are never timed out.
+
+Agents are grouped by **project** (folder name) and **machine**, so several agents on one project show together.
 
 ## Decisions
 | Date | Decision | Why |
 |---|---|---|
-| 2026-12-17 | NATS (JetStream) as the broker | Single small binary, built for multi-machine messaging, request/reply and durable streams. |
+| 2026-12-17 | NATS (core, no JetStream) as the broker | Single small binary, built for multi-machine messaging. Durability for offline agents is the hub's `queued` commands in SQLite, which keeps the broker config-free. |
 | 2026-12-17 | Python + FastAPI for hub and connector | Most agent frameworks are Python; FastAPI gives REST, WebSocket, and OpenAPI with little code. |
 | 2026-12-17 | SQLite for hub state | No extra service; enough for a single hub. Revisit if several hubs are needed. |
 | 2026-12-17 | Dashboard adapted from omnigent's web UI, UX ideas from herdr | Owner's request; see `ui-reference.md` for license rules. |
 | 2026-12-17 | herdr as the preferred execution-side adapter | It already detects agent state for many CLIs and exposes prompt/wait via CLI and socket API; avoids rebuilding terminal detection. |
+| 2026-12-17 | t3code added as a UI/UX reference (MIT, no T3 branding) | Owner's request; strong phone approval and multi-client UX. |
 | 2026-12-17 | ntfy for push notifications | Self-hostable, phone apps exist, simple HTTP publish. |
 | 2026-12-17 | No AGPL code copied (e.g. adhdev) | Keeps Agentrator's license choice open. |
+| 2026-12-17 | Providers are auto-detected by the connector (`agentrator-connector run`) | Owner wants the easiest setup: scan PATH and known data folders, read session files for Claude Code, Codex, OpenCode, Gemini CLI, and publish one combined project list per machine. |

@@ -23,3 +23,9 @@ Source: https://github.com/herdrdev/herdr. License: Apache 2.0. It is a Rust ter
 - A combined agent list across machines, each machine reconnecting independently.
 - Notification when an agent finishes or needs a decision.
 - Keyboard-first navigation with full mouse support.
+
+## Third reference: t3code (components and phone UX)
+Source: https://github.com/pingdotgg/t3code (`apps/web`, `apps/mobile`). License: MIT for code; trademarks are not licensed (see its `TRADEMARK.md`).
+- Stack: React, Tailwind 4, zustand, TanStack Router. Components port into our `web/` with little change.
+- Adapt: thread/agent list with live status, approve-from-phone flow for `blocked` agents, command palette.
+- Rules: keep its MIT copyright notice in copied files and in `web/NOTICE`; remove every T3 name, wordmark, logo and icon; never present Agentrator as affiliated with T3 Tools.

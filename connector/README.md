@@ -1,0 +1,48 @@
+# agentrator-connector
+
+Joins agents that already run on a machine to an Agentrator hub.
+
+## Easiest start
+
+```bash
+agentrator-connector --nats nats://HUB_HOST:4222 run
+```
+
+This one command:
+1. Detects agent providers installed on the machine (Claude Code, Codex CLI, OpenCode, Gemini CLI, Cursor Agent, Copilot CLI, Qwen, Kimi, Grok, Goose, Aider, Amp, Droid, Devin, Pi, Kiro, plus herdr, T3 Code and Omnigent) from PATH and their data folders.
+2. Reads their session files (Claude Code, Codex, OpenCode, Gemini CLI today) and combines every provider's sessions into one list of projects, then publishes it to the hub and rescans every 5 minutes. Add `--no-titles` to keep first prompts off the hub.
+3. If herdr is installed, bridges every agent herdr runs, so the hub sees live `working` / `blocked` / `done` states and can send prompts and tasks.
+
+To see what it finds without a hub: `agentrator-connector detect` (or `--json`).
+
+## Agents not running in herdr: hooks
+
+Report state from Claude Code hooks in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "agentrator-connector hook --state working --stdin-json" }] }],
+    "Notification":     [{ "hooks": [{ "type": "command", "command": "agentrator-connector hook --state blocked --stdin-json" }] }],
+    "Stop":             [{ "hooks": [{ "type": "command", "command": "agentrator-connector hook --state done --stdin-json" }] }]
+  }
+}
+```
+
+Hook agents show status only; to send them commands, run them inside herdr or use the SDK.
+
+## Python SDK
+
+```python
+from agentrator_connector import AgentConnector, CommandType
+
+agent = AgentConnector("builder-1", project="shop", nats_url="nats://HUB_HOST:4222")
+
+@agent.on(CommandType.DISPATCH)
+async def build(ctx):
+    await ctx.progress("compiling", 40)
+    return {"ok": True}          # reported as task_done
+
+async with agent:                # registers, heartbeats, handles pause/resume/cancel
+    await asyncio.Event().wait()
+```

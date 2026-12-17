@@ -1,0 +1,279 @@
+"""Command line entry points.
+
+agentrator-connector run     Easiest start: detect providers, publish them to the hub,
+                             and bridge herdr agents if herdr is installed.
+agentrator-connector detect  Show installed providers and their projects and sessions.
+agentrator-connector herdr   Bridge every herdr agent on this machine to the hub.
+agentrator-connector hook    One-shot state report, for agent hooks (e.g. Claude Code).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import platform
+import shutil
+import signal
+import sys
+from typing import Any
+
+import nats
+
+from .protocol import AgentState, Envelope, EventType, events_subject, inventory_subject, make_agent_id
+from .providers import Inventory, inventory
+
+DEFAULT_NATS = os.environ.get("AGENTRATOR_NATS_URL", "nats://127.0.0.1:4222")
+
+
+async def send_hook_state(
+    *,
+    nats_url: str,
+    agent_id: str,
+    state: str,
+    name: str | None = None,
+    project: str | None = None,
+    machine: str | None = None,
+    message: str | None = None,
+    agent_kind: str | None = None,
+) -> None:
+    """Register (idempotent) and report a state for an agent without a long-lived process.
+
+    Hook agents send no heartbeats, so the hub never marks them offline on its own.
+    """
+    nc = await nats.connect(nats_url, name=f"agentrator-hook:{agent_id}")
+    try:
+        subject = events_subject(agent_id)
+        reg = Envelope(
+            type=EventType.REGISTERED,
+            agent_id=agent_id,
+            payload={
+                "name": name or agent_id,
+                "project": project,
+                "machine": machine or platform.node(),
+                "adapter": "hooks",
+                "state": state,
+                "capabilities": [],
+                "heartbeat_interval": None,
+                "metadata": {"agent_kind": agent_kind} if agent_kind else {},
+            },
+        )
+        await nc.publish(subject, reg.encode())
+        ev = Envelope(
+            type=EventType.STATE_CHANGED,
+            agent_id=agent_id,
+            payload={"state": state, "message": message},
+        )
+        await nc.publish(subject, ev.encode())
+        await nc.flush()
+    finally:
+        await nc.drain()
+
+
+def _read_hook_stdin() -> dict[str, Any]:
+    if sys.stdin is None or sys.stdin.isatty():
+        return {}
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _hook(args: argparse.Namespace) -> int:
+    hook_input = _read_hook_stdin() if args.stdin_json else {}
+    cwd = hook_input.get("cwd") or os.getcwd()
+    project = args.project or os.path.basename(cwd.rstrip("/\\")) or None
+    machine = args.machine or platform.node()
+    agent_id = args.agent_id or make_agent_id(machine, project or "", args.kind)
+    message = args.message or hook_input.get("message")
+    try:
+        asyncio.run(
+            send_hook_state(
+                nats_url=args.nats,
+                agent_id=agent_id,
+                state=args.state,
+                name=args.name or f"{args.kind} · {project}" if project else args.name,
+                project=project,
+                machine=machine,
+                message=message,
+                agent_kind=args.kind,
+            )
+        )
+    except Exception as exc:  # a hook must never break the agent it runs in
+        print(f"agentrator hook: {exc}", file=sys.stderr)
+        return 0
+    return 0
+
+
+async def publish_inventory(nc, inv: Inventory) -> None:
+    await nc.publish(inventory_subject(make_agent_id(inv.machine)), json.dumps(inv.to_dict()).encode())
+    await nc.flush()
+
+
+def _print_inventory(inv: Inventory) -> None:
+    from datetime import datetime
+
+    def when(ts: float) -> str:
+        return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+
+    print(f"Machine: {inv.machine} ({inv.os})\n")
+    if not inv.providers:
+        print("No agent providers found on PATH or in their usual folders.")
+        return
+    print("Providers")
+    for p in inv.providers:
+        status = "installed" if p.installed else "data only"
+        sessions = f"{p.session_count} sessions" if p.sessions_supported else "sessions not read yet"
+        print(f"  {p.name:<20} {status:<10} {sessions:<22} {p.executable or p.data_dir or ''}")
+    print(f"\nProjects ({len(inv.projects)})")
+    for proj in inv.projects:
+        print(f"  {proj.name:<28} {', '.join(proj.providers):<22} {proj.session_count:>4} sessions  last {when(proj.last_active)}  {proj.path}")
+        for s in proj.sessions[:3]:
+            print(f"      - [{s.provider}] {when(s.updated_at)}  {s.title or s.id}")
+    if inv.unassigned_sessions:
+        print(f"\n{len(inv.unassigned_sessions)} sessions without a known project folder (e.g. Gemini CLI)")
+
+
+def _detect(args: argparse.Namespace) -> int:
+    inv = inventory(args.machine, include_titles=not args.no_titles)
+    if args.json:
+        print(json.dumps(inv.to_dict(), indent=2))
+    else:
+        _print_inventory(inv)
+    if args.publish:
+
+        async def pub() -> None:
+            nc = await nats.connect(args.nats)
+            try:
+                await publish_inventory(nc, inv)
+            finally:
+                await nc.drain()
+
+        asyncio.run(pub())
+        print(f"\nPublished to hub via {args.nats}", file=sys.stderr)
+    return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Detect, publish on an interval, and bridge herdr when present."""
+    from .herdr import HerdrBridge
+
+    machine = args.machine or platform.node()
+
+    async def main() -> None:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except NotImplementedError:  # Windows
+                pass
+        nc = await nats.connect(args.nats, name=f"agentrator-run:{machine}", max_reconnect_attempts=-1)
+        inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
+        await publish_inventory(nc, inv)
+        names = ", ".join(p.name for p in inv.providers) or "none"
+        logging.info("found providers: %s; %d projects", names, len(inv.projects))
+        bridge_task = None
+        herdr_bin = shutil.which(args.herdr_bin)
+        if herdr_bin and not args.no_herdr:
+            bridge = HerdrBridge(nats_url=args.nats, machine=machine, herdr_bin=herdr_bin)
+            bridge_task = asyncio.create_task(bridge.run())
+            logging.info("bridging herdr agents from %s", herdr_bin)
+        else:
+            logging.info("herdr not found: agents report through hooks or the SDK")
+        try:
+            while not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), args.rescan_interval)
+                except asyncio.TimeoutError:
+                    inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
+                    await publish_inventory(nc, inv)
+        finally:
+            if bridge_task:
+                bridge.stop()
+                await bridge_task
+            await nc.drain()
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _herdr(args: argparse.Namespace) -> int:
+    from .herdr import HerdrBridge
+
+    bridge = HerdrBridge(
+        nats_url=args.nats,
+        machine=args.machine,
+        herdr_bin=args.herdr_bin,
+        herdr_machine=args.herdr_machine,
+        poll_interval=args.poll_interval,
+    )
+
+    async def main() -> None:
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, bridge.stop)
+            except NotImplementedError:  # Windows
+                pass
+        await bridge.run()
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="agentrator-connector")
+    parser.add_argument("--nats", default=DEFAULT_NATS, help="NATS URL (env AGENTRATOR_NATS_URL)")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="detect providers, publish them, and bridge herdr (recommended)")
+    r.add_argument("--machine", help="machine label shown in the hub (default: hostname)")
+    r.add_argument("--rescan-interval", type=float, default=300.0, help="seconds between provider rescans")
+    r.add_argument("--herdr-bin", default=os.environ.get("HERDR_BIN_PATH", "herdr"))
+    r.add_argument("--no-herdr", action="store_true", help="don't bridge herdr agents")
+    r.add_argument("--no-titles", action="store_true", help="don't send session titles (first prompt) to the hub")
+    r.set_defaults(func=_run)
+
+    d = sub.add_parser("detect", help="list installed providers and their projects and sessions")
+    d.add_argument("--machine")
+    d.add_argument("--json", action="store_true")
+    d.add_argument("--publish", action="store_true", help="also send the result to the hub")
+    d.add_argument("--no-titles", action="store_true")
+    d.set_defaults(func=_detect)
+
+    h = sub.add_parser("herdr", help="bridge herdr agents on this machine")
+    h.add_argument("--machine", help="machine label shown in the hub (default: hostname)")
+    h.add_argument("--herdr-bin", default=os.environ.get("HERDR_BIN_PATH", "herdr"))
+    h.add_argument("--herdr-machine", help="herdr saved SSH machine to route to")
+    h.add_argument("--poll-interval", type=float, default=2.0)
+    h.set_defaults(func=_herdr)
+
+    k = sub.add_parser("hook", help="report one state change from an agent hook")
+    k.add_argument("--state", required=True, choices=[s.value for s in AgentState if s != AgentState.OFFLINE])
+    k.add_argument("--agent-id")
+    k.add_argument("--name")
+    k.add_argument("--project", help="default: basename of the hook's cwd")
+    k.add_argument("--machine")
+    k.add_argument("--kind", default="claude", help="agent kind, used in the default id")
+    k.add_argument("--message")
+    k.add_argument("--stdin-json", action="store_true", help="read hook JSON (cwd, message) from stdin")
+    k.set_defaults(func=_hook)
+
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

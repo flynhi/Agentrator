@@ -10,14 +10,17 @@ Build Agentrator in three stages (hub core, dashboard, end-to-end demo). See [CO
 
 - 2026-12-17: Researched herdr, omnigent and similar tools; see [references/landscape.md](references/landscape.md). herdr adopted as execution-side adapter, ntfy for push.
 
+- 2026-12-17: Stage 01 hub core built: `hub/` (FastAPI, NATS, SQLite, ntfy), `connector/` (SDK, herdr bridge, hooks, provider auto-detection with combined projects and sessions). 20 tests pass with a real nats-server (`uv run pytest`).
+
 ## Next step
-Stage 01, hub core: [stages/01_hub-core/CONTEXT.md](stages/01_hub-core/CONTEXT.md).
+Stage 02, dashboard: [stages/02_dashboard/CONTEXT.md](stages/02_dashboard/CONTEXT.md). Include a Projects view built on `GET /inventory/projects`.
 
 ## Decisions
 Recorded in [references/architecture.md](references/architecture.md#decisions).
 
 ## Open questions
-- None.
+- Session readers exist for Claude Code, Codex, OpenCode and Gemini CLI; other providers are detected but their sessions are not read yet.
+- Not yet tested against a real herdr install or real provider data on Windows.
 
 ## Blockers
 None.

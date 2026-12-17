@@ -10,7 +10,7 @@ Do not load: `connector/` internals, `stages/03_end-to-end/`.
 1. Read `references/ui-reference.md` (omnigent for components, herdr for UX patterns).
 2. Scaffold `web/` with React 18, Vite, Tailwind 4, zustand, React Query, matching the omnigent stack.
 3. Adapt omnigent layout and components per `ui-reference.md`, following its license rules.
-4. Screens: agent sidebar grouped by project and host with live status; agent detail with task timeline; command composer (dispatch, pause, resume, restart); fleet view with broadcast commands. Live updates from the `/events` WebSocket.
+4. Screens: agent sidebar grouped by project and host with live status; agent detail with task timeline; command composer (dispatch, pause, resume, restart); fleet view with broadcast commands; projects view combining every machine's providers and sessions (`GET /inventory/projects`), with team forming (`POST /teams`). Live updates from the `/events` WebSocket.
 5. Update `STATUS.md`.
 
 ## Outputs

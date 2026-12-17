@@ -13,8 +13,9 @@ Do not load: `stages/02_dashboard/`, `stages/03_end-to-end/`, `references/ui-ref
    - `POST /agents/{id}/commands` (dispatch, pause, resume, restart, cancel) and `POST /broadcast/commands`
    - `GET /events` WebSocket streaming every agent event
 3. Build `connector/`: one process per machine with three adapters: herdr (via `herdr agent list/get/prompt/wait` and event subscriptions), hooks (Claude Code / Codex hook scripts that post state), and an `AgentConnector` Python SDK. Add an ntfy notifier for `done`, `blocked` and `error`.
-4. Add tests with pytest, using a real NATS server (`nats-server -js`) started by a fixture.
-5. Update `STATUS.md`.
+4. Add provider auto-detection (`connector/.../providers.py`) and `agentrator-connector run`.
+5. Add tests with pytest, using a real NATS server (`nats-server -js`) started by a fixture.
+6. Update `STATUS.md`.
 
 ## Outputs
 - `hub/`: server code, `pyproject.toml`, tests.
