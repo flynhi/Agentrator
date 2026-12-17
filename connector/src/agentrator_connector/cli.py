@@ -3,7 +3,7 @@
 agentrator-connector run     Easiest start: detect providers, publish them to the hub,
                              and bridge herdr agents if herdr is installed.
 agentrator-connector detect  Show installed providers and their projects and sessions.
-agentrator-connector herdr   Bridge every herdr agent on this machine to the hub.
+agentrator-connector herdr   Bridge every herdr agent (Herdr App `hc` or herdr TUI) to the hub.
 agentrator-connector hook    One-shot state report, for agent hooks (e.g. Claude Code).
 """
 
@@ -159,7 +159,7 @@ def _detect(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     """Detect, publish on an interval, and bridge herdr when present."""
-    from .herdr import HerdrBridge
+    from .herdr import HerdrBridge, find_backend
 
     machine = args.machine or platform.node()
 
@@ -177,11 +177,11 @@ def _run(args: argparse.Namespace) -> int:
         names = ", ".join(p.name for p in inv.providers) or "none"
         logging.info("found providers: %s; %d projects", names, len(inv.projects))
         bridge_task = None
-        herdr_bin = shutil.which(args.herdr_bin)
-        if herdr_bin and not args.no_herdr:
-            bridge = HerdrBridge(nats_url=args.nats, machine=machine, herdr_bin=herdr_bin)
+        backend = None if args.no_herdr else find_backend(args.hc_bin, args.herdr_bin)
+        if backend is not None:
+            bridge = HerdrBridge(backend, nats_url=args.nats, machine=machine)
             bridge_task = asyncio.create_task(bridge.run())
-            logging.info("bridging herdr agents from %s", herdr_bin)
+            logging.info("bridging %s agents via %s", backend.name, backend.bin)
         else:
             logging.info("herdr not found: agents report through hooks or the SDK")
         try:
@@ -205,15 +205,19 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _herdr(args: argparse.Namespace) -> int:
-    from .herdr import HerdrBridge
+    from .herdr import HcBackend, HerdrBridge, HerdrTuiBackend, find_backend
 
-    bridge = HerdrBridge(
-        nats_url=args.nats,
-        machine=args.machine,
-        herdr_bin=args.herdr_bin,
-        herdr_machine=args.herdr_machine,
-        poll_interval=args.poll_interval,
-    )
+    if args.backend == "hc":
+        backend = HcBackend(args.hc_bin, args.herdr_machine)
+    elif args.backend == "herdr":
+        backend = HerdrTuiBackend(args.herdr_bin, args.herdr_machine)
+    else:
+        backend = find_backend(args.hc_bin, args.herdr_bin)
+        if backend is None:
+            print("Neither hc (Herdr App) nor herdr found on PATH", file=sys.stderr)
+            return 1
+        backend.machine = args.herdr_machine
+    bridge = HerdrBridge(backend, nats_url=args.nats, machine=args.machine, poll_interval=args.poll_interval)
 
     async def main() -> None:
         loop = asyncio.get_running_loop()
@@ -241,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--machine", help="machine label shown in the hub (default: hostname)")
     r.add_argument("--rescan-interval", type=float, default=300.0, help="seconds between provider rescans")
     r.add_argument("--herdr-bin", default=os.environ.get("HERDR_BIN_PATH", "herdr"))
+    r.add_argument("--hc-bin", default="hc", help="Herdr App core CLI")
     r.add_argument("--no-herdr", action="store_true", help="don't bridge herdr agents")
     r.add_argument("--no-titles", action="store_true", help="don't send session titles (first prompt) to the hub")
     r.set_defaults(func=_run)
@@ -252,10 +257,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--no-titles", action="store_true")
     d.set_defaults(func=_detect)
 
-    h = sub.add_parser("herdr", help="bridge herdr agents on this machine")
+    h = sub.add_parser("herdr", help="bridge Herdr App (hc) or herdr TUI agents on this machine")
     h.add_argument("--machine", help="machine label shown in the hub (default: hostname)")
+    h.add_argument("--backend", choices=["auto", "hc", "herdr"], default="auto", help="hc = Herdr App, herdr = TUI")
     h.add_argument("--herdr-bin", default=os.environ.get("HERDR_BIN_PATH", "herdr"))
-    h.add_argument("--herdr-machine", help="herdr saved SSH machine to route to")
+    h.add_argument("--hc-bin", default="hc")
+    h.add_argument("--herdr-machine", help="herdr/hc machine to route to")
     h.add_argument("--poll-interval", type=float, default=2.0)
     h.set_defaults(func=_herdr)
 

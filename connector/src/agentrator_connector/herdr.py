@@ -1,12 +1,20 @@
 """Bridge herdr-managed agents to the hub.
 
-herdr (https://github.com/herdrdev/herdr) runs coding agents in terminal panes
-and detects whether each is idle, working, blocked or done. This bridge polls
-``herdr agent list`` and registers one hub agent per herdr agent, then turns hub
-commands into herdr CLI calls:
+Two herdr products exist and the bridge speaks to either:
 
-- dispatch / prompt / join_team -> ``herdr agent prompt <target> <text>``
-- cancel                        -> ``herdr agent send-keys <target> esc``
+- **Herdr App / herdr-core** (CLI ``hc``): the desktop app. Terminals are
+  addressed ``t7``; ``hc ls --json`` / ``hc get <t> --json`` describe them,
+  programs report a status ``{state: idle|working|done|blocked|error}`` (or
+  none), and ``turn`` increases each time a program leaves ``working``.
+- **herdr TUI** (CLI ``herdr``): the terminal multiplexer. ``herdr agent list``
+  returns ``{"result": {"agents": [...]}}`` with ``agent_status`` and
+  ``completion_seq``.
+
+Each backend normalizes its agents to :class:`HerdrAgent`; the bridge registers
+one hub agent per herdr agent and turns hub commands into CLI calls:
+
+- dispatch / prompt / join_team -> send text to the terminal
+- cancel                        -> interrupt the terminal
 - pause / resume                -> handled by the connector (new work is refused)
 - restart                       -> not supported yet (rejected)
 """
@@ -18,8 +26,9 @@ import json
 import logging
 import os
 import platform
+import shutil
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import nats
 from nats.aio.client import Client as NATS
@@ -34,82 +43,242 @@ _STATE_MAP = {
     "working": AgentState.WORKING,
     "blocked": AgentState.BLOCKED,
     "done": AgentState.DONE,
+    "error": AgentState.ERROR,
     "unknown": AgentState.UNKNOWN,
 }
 
+# Executables we treat as coding agents when herdr has no status for a terminal.
+AGENT_EXECUTABLES = frozenset(
+    {
+        "claude", "codex", "opencode", "gemini", "cursor-agent", "copilot", "qwen", "kimi", "grok",
+        "goose", "aider", "amp", "droid", "devin", "pi", "kiro-cli", "kiro", "omp", "cline", "hermes",
+    }
+)
+
 
 class HerdrError(RuntimeError):
-    pass
+    def __init__(self, message: str, kind: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+@dataclass
+class HerdrAgent:
+    key: str  # stable per terminal: name, pane id, or address
+    target: str  # what to pass to send/interrupt
+    name: str
+    kind: str
+    status: str  # idle | working | blocked | done | error | unknown
+    completion: int | None  # increases when a turn completes
+    cwd: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+async def _exec(argv: list[str]) -> tuple[int, str, str]:
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    out, err = await proc.communicate()
+    return proc.returncode or 0, out.decode(errors="replace").strip(), err.decode(errors="replace").strip()
+
+
+def _parse_json(text: str) -> dict[str, Any]:
+    if not text:
+        return {}
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        # some commands print one JSON object per line; keep the first
+        try:
+            data = json.loads(text.splitlines()[0])
+        except (json.JSONDecodeError, IndexError):
+            return {"raw": text}
+    return data if isinstance(data, dict) else {"value": data}
+
+
+def _raise_for(code: int, out: str, err: str) -> dict[str, Any]:
+    data = _parse_json(out)
+    err_data = _parse_json(err)
+    error = data.get("error") or err_data.get("error")
+    if code != 0 or error:
+        if isinstance(error, dict):
+            raise HerdrError(error.get("message") or str(error), error.get("kind") or error.get("code"))
+        raise HerdrError(err or out or f"exited {code}")
+    return data
+
+
+def _exe_name(path: str | None) -> str:
+    if not path:
+        return ""
+    base = os.path.basename(path.replace("\\", "/")).lower()
+    for ext in (".exe", ".cmd", ".bat", ".ps1"):
+        base = base.removesuffix(ext)
+    return base
+
+
+class Backend(Protocol):
+    name: str
+
+    async def list_agents(self) -> list[HerdrAgent]: ...
+    async def send(self, target: str, text: str) -> None: ...
+    async def interrupt(self, target: str) -> None: ...
+
+
+class HcBackend:
+    """Herdr App's core CLI (``hc``)."""
+
+    name = "herdr-app"
+
+    def __init__(self, bin: str = "hc", machine: str | None = None) -> None:
+        self.bin = bin
+        self.machine = machine  # hc machine prefix, e.g. "build/"
+
+    def _t(self, target: str) -> str:
+        return f"{self.machine}/{target}" if self.machine and "/" not in target else target
+
+    async def call(self, *args: str) -> dict[str, Any]:
+        return _raise_for(*await _exec([self.bin, *args]))
+
+    async def list_agents(self) -> list[HerdrAgent]:
+        listing = await self.call("ls", "--json")
+        agents = []
+        for t in listing.get("terminals", []):
+            if t.get("state", "live") != "live":
+                continue
+            address = t.get("address")
+            if not address:
+                continue
+            detail = t
+            if "status" not in t or "foreground" not in t:
+                try:
+                    detail = await self.call("get", self._t(address), "--json")
+                except HerdrError as exc:
+                    if exc.kind == "not_found":
+                        continue
+                    raise
+            status_obj = detail.get("status") if isinstance(detail.get("status"), dict) else None
+            fg = detail.get("foreground") or {}
+            kind = (status_obj or {}).get("app") or _exe_name(fg.get("name") or (fg.get("argv") or [None])[0]) or _exe_name(detail.get("agent"))
+            if status_obj is None and kind not in AGENT_EXECUTABLES:
+                continue  # a plain shell or server, not an agent
+            name = detail.get("name") or (status_obj or {}).get("title") or f"{kind} {address}"
+            agents.append(
+                HerdrAgent(
+                    key=address,
+                    target=self._t(address),
+                    name=name,
+                    kind=kind or "agent",
+                    status=(status_obj or {}).get("state") or "unknown",
+                    completion=detail.get("turn"),
+                    cwd=fg.get("cwd") or detail.get("cwd") or "",
+                    metadata={
+                        "address": address,
+                        "where": detail.get("where"),
+                        "status_kind": (status_obj or {}).get("kind"),
+                        "status_message": (status_obj or {}).get("msg"),
+                    },
+                )
+            )
+        return agents
+
+    async def send(self, target: str, text: str) -> None:
+        await self.call("send", target, text)
+
+    async def interrupt(self, target: str) -> None:
+        await self.call("interrupt", target)
+
+
+class HerdrTuiBackend:
+    """The herdr terminal multiplexer (``herdr``)."""
+
+    name = "herdr"
+
+    def __init__(self, bin: str = "herdr", machine: str | None = None) -> None:
+        self.bin = bin
+        self.machine = machine
+
+    async def call(self, *args: str) -> dict[str, Any]:
+        argv = [self.bin]
+        if self.machine:
+            argv += ["--machine", self.machine]
+        return _raise_for(*await _exec([*argv, *args]))
+
+    async def list_agents(self) -> list[HerdrAgent]:
+        data = await self.call("agent", "list")
+        result = data.get("result", data)
+        out = []
+        for info in result.get("agents", []):
+            key = info.get("name") or info.get("pane_id") or info.get("terminal_id")
+            if not key:
+                continue
+            kind = info.get("display_agent") or info.get("agent") or "agent"
+            out.append(
+                HerdrAgent(
+                    key=key,
+                    target=info.get("name") or info.get("pane_id") or key,
+                    name=info.get("name") or f"{kind} {info.get('pane_id', key)}",
+                    kind=kind,
+                    status=str(info.get("agent_status", "unknown")),
+                    completion=info.get("completion_seq"),
+                    cwd=info.get("foreground_cwd") or info.get("cwd") or "",
+                    metadata={"pane_id": info.get("pane_id")},
+                )
+            )
+        return out
+
+    async def send(self, target: str, text: str) -> None:
+        await self.call("agent", "prompt", target, text)
+
+    async def interrupt(self, target: str) -> None:
+        await self.call("agent", "send-keys", target, "esc")
+
+
+def find_backend(hc_bin: str = "hc", herdr_bin: str = "herdr") -> Backend | None:
+    """Prefer Herdr App (hc), then the herdr TUI."""
+    if (p := shutil.which(hc_bin)) is not None:
+        return HcBackend(p)
+    if (p := shutil.which(herdr_bin)) is not None:
+        return HerdrTuiBackend(p)
+    return None
 
 
 @dataclass
 class _Tracked:
     connector: AgentConnector
-    target: str
-    status: str
-    completion_seq: int | None
-    waiters: list[tuple[int | None, asyncio.Future]] = field(default_factory=list)
+    agent: HerdrAgent
+    waiters: list[asyncio.Future] = field(default_factory=list)
+    seen_working: bool = False
 
 
 class HerdrBridge:
     def __init__(
         self,
+        backend: Backend,
         *,
         nats_url: str = "nats://127.0.0.1:4222",
         machine: str | None = None,
-        herdr_bin: str = "herdr",
-        herdr_machine: str | None = None,
         poll_interval: float = 2.0,
         heartbeat_interval: float = 5.0,
         task_timeout: float | None = None,
     ) -> None:
+        self.backend = backend
         self.nats_url = nats_url
         self.machine = machine or platform.node()
-        self.herdr_bin = herdr_bin
-        self.herdr_machine = herdr_machine
         self.poll_interval = poll_interval
         self.heartbeat_interval = heartbeat_interval
         self.task_timeout = task_timeout
-        self.agents: dict[str, _Tracked] = {}  # herdr key -> tracked
+        self.agents: dict[str, _Tracked] = {}
         self._nc: NATS | None = None
         self._stop = asyncio.Event()
 
-    # -- herdr CLI -------------------------------------------------------
-    async def herdr(self, *args: str) -> dict[str, Any]:
-        argv = [self.herdr_bin]
-        if self.herdr_machine:
-            argv += ["--machine", self.herdr_machine]
-        argv += list(args)
-        proc = await asyncio.create_subprocess_exec(
-            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        out, err = await proc.communicate()
-        text = out.decode().strip()
-        data: dict[str, Any] = {}
-        if text:
-            try:
-                data = json.loads(text)
-            except json.JSONDecodeError:
-                data = {"raw": text}
-        if proc.returncode != 0 or "error" in data:
-            msg = (data.get("error") or {}).get("message") if isinstance(data.get("error"), dict) else None
-            raise HerdrError(msg or err.decode().strip() or f"herdr exited {proc.returncode}")
-        return data
-
-    async def list_agents(self) -> list[dict[str, Any]]:
-        data = await self.herdr("agent", "list")
-        result = data.get("result", data)
-        return list(result.get("agents", []))
-
-    # -- lifecycle -------------------------------------------------------
     async def run(self) -> None:
-        self._nc = await nats.connect(self.nats_url, name=f"agentrator-herdr:{self.machine}")
+        self._nc = await nats.connect(self.nats_url, name=f"agentrator-{self.backend.name}:{self.machine}")
         try:
             while not self._stop.is_set():
                 try:
                     await self.poll_once()
                 except HerdrError as exc:
-                    log.warning("herdr poll failed: %s", exc)
+                    log.warning("%s poll failed: %s", self.backend.name, exc)
                 try:
                     await asyncio.wait_for(self._stop.wait(), self.poll_interval)
                 except asyncio.TimeoutError:
@@ -125,96 +294,85 @@ class HerdrBridge:
 
     async def poll_once(self) -> None:
         seen: set[str] = set()
-        for info in await self.list_agents():
-            key = info.get("name") or info.get("pane_id") or info.get("terminal_id")
-            if not key:
-                continue
-            seen.add(key)
-            status = str(info.get("agent_status", "unknown"))
-            completion = info.get("completion_seq")
-            tracked = self.agents.get(key)
+        for agent in await self.backend.list_agents():
+            seen.add(agent.key)
+            tracked = self.agents.get(agent.key)
             if tracked is None:
-                tracked = await self._register(key, info)
-            else:
-                tracked.target = info.get("name") or info.get("pane_id") or tracked.target
-            await self._update(tracked, status, completion)
+                tracked = await self._register(agent)
+            await self._update(tracked, agent)
         for key in set(self.agents) - seen:
             tracked = self.agents.pop(key)
-            for _, fut in tracked.waiters:
+            for fut in tracked.waiters:
                 if not fut.done():
                     fut.set_exception(HerdrError("agent left herdr"))
             await tracked.connector.stop()
 
-    # -- per-agent -------------------------------------------------------
-    async def _register(self, key: str, info: dict[str, Any]) -> _Tracked:
-        cwd = info.get("foreground_cwd") or info.get("cwd") or ""
-        project = os.path.basename(cwd.rstrip("/\\")) or None
-        kind = info.get("display_agent") or info.get("agent") or "agent"
+    async def _register(self, agent: HerdrAgent) -> _Tracked:
+        project = os.path.basename(agent.cwd.replace("\\", "/").rstrip("/")) or None
         conn = AgentConnector(
-            make_agent_id(self.machine, key),
-            name=info.get("name") or f"{kind} {info.get('pane_id', key)}",
+            make_agent_id(self.machine, agent.key),
+            name=agent.name,
             project=project,
             machine=self.machine,
-            adapter="herdr",
+            adapter=self.backend.name,
             nc=self._nc,
             heartbeat_interval=self.heartbeat_interval,
-            metadata={"herdr_kind": kind, "pane_id": info.get("pane_id"), "cwd": cwd},
+            metadata={"kind": agent.kind, "cwd": agent.cwd, **agent.metadata},
         )
-        tracked = _Tracked(
-            connector=conn,
-            target=info.get("name") or info.get("pane_id") or key,
-            status=str(info.get("agent_status", "unknown")),
-            completion_seq=info.get("completion_seq"),
-        )
-        conn.state = _STATE_MAP.get(tracked.status, AgentState.UNKNOWN)
+        tracked = _Tracked(connector=conn, agent=agent)
+        conn.state = _STATE_MAP.get(agent.status, AgentState.UNKNOWN)
         conn.set_handler(CommandType.DISPATCH, lambda ctx, t=tracked: self._dispatch(t, ctx))
         conn.set_handler(CommandType.PROMPT, lambda ctx, t=tracked: self._prompt(t, ctx))
         conn.set_handler(CommandType.JOIN_TEAM, lambda ctx, t=tracked: self._join_team(t, ctx))
         conn.set_handler(CommandType.CANCEL, lambda ctx, t=tracked: self._cancel(t, ctx))
-        self.agents[key] = tracked
+        self.agents[agent.key] = tracked
         await conn.start()
         return tracked
 
-    async def _update(self, tracked: _Tracked, status: str, completion: int | None) -> None:
+    async def _update(self, tracked: _Tracked, agent: HerdrAgent) -> None:
         conn = tracked.connector
-        finished = completion is not None and completion != tracked.completion_seq
-        tracked.status = status
-        tracked.completion_seq = completion
-        if finished or status in ("idle", "done"):
-            for want, fut in list(tracked.waiters):
-                if not fut.done() and (finished or want is None):
-                    fut.set_result(status)
-            tracked.waiters = [(w, f) for w, f in tracked.waiters if not f.done()]
-        new_state = _STATE_MAP.get(status, AgentState.UNKNOWN)
-        if conn.paused and new_state in (AgentState.IDLE, AgentState.DONE):
+        prev = tracked.agent
+        tracked.agent = agent
+        if agent.status == "working":
+            tracked.seen_working = True
+        finished = (agent.completion is not None and prev.completion is not None and agent.completion > prev.completion) or (
+            tracked.seen_working and agent.status in ("idle", "done")
+        )
+        if finished:
+            tracked.seen_working = False
+            for fut in tracked.waiters:
+                if not fut.done():
+                    fut.set_result(agent.status)
+            tracked.waiters = [f for f in tracked.waiters if not f.done()]
+        new_state = _STATE_MAP.get(agent.status, AgentState.UNKNOWN)
+        if conn.paused and new_state in (AgentState.IDLE, AgentState.DONE, AgentState.UNKNOWN):
             new_state = AgentState.PAUSED
         # While a dispatched task runs the connector owns the state; still surface blocks.
         if conn._running and new_state not in (AgentState.BLOCKED, AgentState.WORKING):
             return
-        if new_state != conn.state:
-            await conn.set_state(new_state)
-
-    async def _send(self, tracked: _Tracked, text: str) -> None:
-        await self.herdr("agent", "prompt", tracked.target, text)
+        message = agent.metadata.get("status_message")
+        if new_state != conn.state or (new_state == AgentState.BLOCKED and message != conn.state_message):
+            await conn.set_state(new_state, message)
 
     async def _dispatch(self, tracked: _Tracked, ctx: CommandContext) -> dict[str, Any]:
         text = ctx.payload.get("instructions") or ctx.payload.get("text") or ""
         if not text:
             raise ValueError("dispatch needs instructions")
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
-        tracked.waiters.append((tracked.completion_seq, fut))
-        await self._send(tracked, text)
+        tracked.waiters.append(fut)
+        tracked.seen_working = False
+        await self.backend.send(tracked.agent.target, text)
         status = await asyncio.wait_for(fut, self.task_timeout)
         return {"herdr_status": status}
 
     async def _prompt(self, tracked: _Tracked, ctx: CommandContext) -> None:
-        await self._send(tracked, ctx.payload.get("text", ""))
+        await self.backend.send(tracked.agent.target, ctx.payload.get("text", ""))
 
     async def _join_team(self, tracked: _Tracked, ctx: CommandContext) -> None:
-        await self._send(tracked, team_message(ctx.payload))
+        await self.backend.send(tracked.agent.target, team_message(ctx.payload))
 
     async def _cancel(self, tracked: _Tracked, ctx: CommandContext) -> None:
-        await self.herdr("agent", "send-keys", tracked.target, "esc")
+        await self.backend.interrupt(tracked.agent.target)
         for t in list(tracked.connector._running.values()):
             t.cancel()
 

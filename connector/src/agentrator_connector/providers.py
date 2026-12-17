@@ -267,8 +267,9 @@ CATALOG: tuple[ProviderSpec, ...] = (
     ProviderSpec("pi", "Pi", ("pi",), lambda: _env_path("PI_CODING_AGENT_DIR", HOME / ".pi" / "agent")),
     ProviderSpec("kiro", "Kiro CLI", ("kiro-cli", "kiro"), lambda: HOME / ".kiro"),
     # Runtimes and control planes that host the agents above.
-    ProviderSpec("herdr", "herdr", ("herdr",)),
-    ProviderSpec("t3", "T3 Code", ("t3",)),
+    ProviderSpec("herdr-app", "Herdr App", ("hc", "herdr-app")),
+    ProviderSpec("herdr", "herdr (TUI)", ("herdr",)),
+    ProviderSpec("t3", "T3 Code", ("t3",), lambda: HOME / ".t3"),
     ProviderSpec("omnigent", "Omnigent", ("omnigent",)),
 )
 

@@ -9,11 +9,19 @@ from pathlib import Path
 import nats
 
 from agentrator_connector.cli import publish_inventory, send_hook_state
-from agentrator_connector.herdr import HerdrBridge
+from agentrator_connector.herdr import HcBackend, HerdrBridge, HerdrTuiBackend
 from agentrator_connector.providers import Inventory, Project, Provider, Session
 from conftest import eventually
 
 FAKE = Path(__file__).parents[2] / "connector" / "tests" / "fake_herdr.py"
+FAKE_HC = Path(__file__).parents[2] / "connector" / "tests" / "fake_hc.py"
+
+
+def wrap(tmp_path, name, script):
+    w = tmp_path / name
+    w.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
+    w.chmod(0o755)
+    return str(w)
 
 
 async def test_herdr_bridge_registers_dispatches_and_tracks_state(hub, tmp_path, monkeypatch):
@@ -31,7 +39,7 @@ async def test_herdr_bridge_registers_dispatches_and_tracks_state(hub, tmp_path,
     wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {FAKE} \"$@\"\n")
     wrapper.chmod(0o755)
 
-    bridge = HerdrBridge(nats_url=hub["nats_url"], machine="laptop", herdr_bin=str(wrapper), poll_interval=0.1, heartbeat_interval=0.5)
+    bridge = HerdrBridge(HerdrTuiBackend(str(wrapper)), nats_url=hub["nats_url"], machine="laptop", poll_interval=0.1, heartbeat_interval=0.5)
     run = asyncio.create_task(bridge.run())
     try:
         async def registered():
@@ -120,3 +128,88 @@ async def test_inventory_is_combined_across_machines(hub):
     assert [(p["machine"], p["name"]) for p in projects] == [("b", "api"), ("a", "shop")]
     assert [p["name"] for p in (await c.get("/inventory/projects", params={"provider": "claude"})).json()] == ["shop"]
     assert (await c.get("/machines/a/inventory")).json()["providers"][0]["id"] == "claude"
+
+
+async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
+    """Herdr App's hc CLI: bare JSON, status object or null, turn counter, shells ignored."""
+    c = hub["client"]
+    state_file = tmp_path / "hc.json"
+    terminals = [
+        {"address": "t7", "agent": "C:\\Program Files\\PowerShell\\7\\pwsh.exe", "cwd": "C:\\Users\\me", "state": "live", "turn": 0,
+         "name": None, "status": None, "foreground": {"name": "pwsh.exe", "cwd": "C:\\Users\\me"}},
+        {"address": "t8", "agent": "C:\\Users\\me\\.local\\bin\\claude.exe", "cwd": "C:\\work\\shop", "state": "live", "turn": 3,
+         "name": None, "status": None, "foreground": {"name": "claude.exe", "cwd": "C:\\work\\shop"}},
+        {"address": "t9", "agent": "codex.exe", "cwd": "C:\\work\\api", "state": "live", "turn": 1, "name": "api-bot",
+         "status": {"state": "blocked", "app": "codex", "msg": "Allow npm install?", "kind": "permission"},
+         "foreground": {"name": "codex.exe", "cwd": "C:\\work\\api"}},
+    ]
+    state_file.write_text(json.dumps({"terminals": terminals}))
+    monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
+    hc = wrap(tmp_path, "hc", FAKE_HC)
+
+    bridge = HerdrBridge(HcBackend(hc), nats_url=hub["nats_url"], machine="desk", poll_interval=0.1, heartbeat_interval=0.5)
+    run = asyncio.create_task(bridge.run())
+    try:
+        async def registered():
+            ids = {a["id"]: a for a in (await c.get("/agents")).json()}
+            return {"desk-t8", "desk-t9"} <= set(ids)
+
+        await eventually(registered)
+        ids = {a["id"]: a for a in (await c.get("/agents")).json()}
+        assert "desk-t7" not in ids  # plain shell
+        assert ids["desk-t8"]["project"] == "shop" and ids["desk-t8"]["adapter"] == "herdr-app"
+        assert ids["desk-t8"]["state"] == "unknown"  # claude never reported a status
+        assert ids["desk-t9"]["state"] == "blocked" and ids["desk-t9"]["state_message"] == "Allow npm install?"
+        assert ids["desk-t9"]["name"] == "api-bot"
+
+        r = await c.post("/agents/desk-t8/commands", json={"type": "dispatch", "payload": {"instructions": "fix checkout"}})
+        task_id = r.json()["payload"]["task_id"]
+
+        async def sent():
+            return json.loads(state_file.read_text()).get("sent") == [["t8", "fix checkout"]]
+
+        await eventually(sent)
+        # No status reporting: completion is detected from the turn counter.
+        st = json.loads(state_file.read_text())
+        st["terminals"][1]["turn"] = 4
+        state_file.write_text(json.dumps(st))
+
+        async def done():
+            return (await c.get(f"/tasks/{task_id}")).json()["status"] == "done"
+
+        await eventually(done)
+
+        await c.post("/agents/desk-t9/commands", json={"type": "cancel"})
+
+        async def interrupted():
+            return json.loads(state_file.read_text()).get("interrupted") == ["t9"]
+
+        await eventually(interrupted)
+
+        # Terminal finishes -> agent goes offline.
+        st = json.loads(state_file.read_text())
+        st["terminals"][2]["state"] = "finished"
+        state_file.write_text(json.dumps(st))
+
+        async def gone():
+            return (await c.get("/agents/desk-t9")).json()["state"] == "offline"
+
+        await eventually(gone)
+    finally:
+        bridge.stop()
+        await run
+
+
+async def test_hc_errors_are_reported(tmp_path, monkeypatch):
+    from agentrator_connector.herdr import HerdrError
+
+    state_file = tmp_path / "hc.json"
+    state_file.write_text(json.dumps({"terminals": []}))
+    monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
+    backend = HcBackend(wrap(tmp_path, "hc", FAKE_HC))
+    try:
+        await backend.send("t999", "hi")
+    except HerdrError as exc:
+        assert exc.kind == "not_found"
+    else:
+        raise AssertionError("expected HerdrError")

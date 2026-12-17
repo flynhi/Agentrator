@@ -11,7 +11,7 @@
 |---|---|
 | Broker (NATS with JetStream) | Carries commands, events, and heartbeats between the hub and agents across machines; JetStream keeps commands for agents that are briefly offline. |
 | Hub API (`hub/`) | REST API for people and the dashboard, plus a WebSocket stream of live events. Keeps the agent registry and task history in SQLite. |
-| Connector (`connector/`) | One small Python process per machine. It discovers agents and reports their state, and delivers commands. Adapters: **herdr** (preferred; uses `herdr agent list/get/prompt/wait` and event subscriptions), **hooks** (Claude Code / Codex hooks for agents not under herdr), and **SDK** (Python agents import it directly). |
+| Connector (`connector/`) | One small Python process per machine. It discovers agents and reports their state, and delivers commands. Adapters: **herdr** (preferred; Herdr App via `hc ls/get/send/interrupt`, see `herdr-app.md`, or the herdr TUI via `herdr agent list/prompt/send-keys`), **hooks** (Claude Code / Codex hooks for agents not under herdr), and **SDK** (Python agents import it directly). |
 | Notifier | Sends phone and desktop push through ntfy when an agent finishes, is blocked, or fails. |
 | Dashboard (`web/`) | Agent list with live status, command composer, task timeline. |
 
@@ -43,6 +43,7 @@ Agents are grouped by **project** (folder name) and **machine**, so several agen
 | 2026-12-17 | Dashboard adapted from omnigent's web UI, UX ideas from herdr | Owner's request; see `ui-reference.md` for license rules. |
 | 2026-12-17 | herdr as the preferred execution-side adapter | It already detects agent state for many CLIs and exposes prompt/wait via CLI and socket API; avoids rebuilding terminal detection. |
 | 2026-12-17 | t3code added as a UI/UX reference (MIT, no T3 branding) | Owner's request; strong phone approval and multi-client UX. |
+| 2026-12-17 | Bridge supports Herdr App (`hc`) first, herdr TUI second | Owner's PC runs Herdr App, which has a different CLI and JSON shape than the TUI. |
 | 2026-12-17 | ntfy for push notifications | Self-hostable, phone apps exist, simple HTTP publish. |
 | 2026-12-17 | No AGPL code copied (e.g. adhdev) | Keeps Agentrator's license choice open. |
 | 2026-12-17 | Providers are auto-detected by the connector (`agentrator-connector run`) | Owner wants the easiest setup: scan PATH and known data folders, read session files for Claude Code, Codex, OpenCode, Gemini CLI, and publish one combined project list per machine. |

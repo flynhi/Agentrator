@@ -11,9 +11,11 @@ agentrator-connector --nats nats://HUB_HOST:4222 run
 This one command:
 1. Detects agent providers installed on the machine (Claude Code, Codex CLI, OpenCode, Gemini CLI, Cursor Agent, Copilot CLI, Qwen, Kimi, Grok, Goose, Aider, Amp, Droid, Devin, Pi, Kiro, plus herdr, T3 Code and Omnigent) from PATH and their data folders.
 2. Reads their session files (Claude Code, Codex, OpenCode, Gemini CLI today) and combines every provider's sessions into one list of projects, then publishes it to the hub and rescans every 5 minutes. Add `--no-titles` to keep first prompts off the hub.
-3. If herdr is installed, bridges every agent herdr runs, so the hub sees live `working` / `blocked` / `done` states and can send prompts and tasks.
+3. If Herdr App (`hc`) or the herdr TUI is installed, bridges every agent it runs (plain shells are skipped), so the hub sees live `working` / `blocked` / `done` states and can send prompts and tasks.
 
 To see what it finds without a hub: `agentrator-connector detect` (or `--json`).
+
+Under Herdr App, start Codex as `codex --no-daemon`. If an agent never reports its status to Herdr App, it shows as `unknown` and finished turns are detected from Herdr's turn counter.
 
 ## Agents not running in herdr: hooks
 
