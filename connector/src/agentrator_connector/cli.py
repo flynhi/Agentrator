@@ -274,7 +274,7 @@ def _terminals(args: argparse.Namespace) -> int:
 
     machine = args.machine or platform.node()
     if args.status:
-        from .terminals import code_version, ping_service
+        from .terminals import code_version, ping_service, service_maybe_running
 
         async def status() -> int:
             out = {"running": False, "agents": 0, "version": None, "current": code_version()}
@@ -284,7 +284,7 @@ def _terminals(args: argparse.Namespace) -> int:
                 print(json.dumps(out))
                 return 0
             try:
-                reply = await ping_service(nc, control_subject(make_agent_id(machine)))
+                reply = await ping_service(nc, control_subject(make_agent_id(machine)), wait=7.0 if service_maybe_running(machine) else 0.0)
                 if reply:
                     out.update(running=True, agents=reply.get("agents", 0), version=reply.get("version"))
             finally:

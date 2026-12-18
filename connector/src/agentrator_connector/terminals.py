@@ -639,6 +639,41 @@ def manifest_known(provider: str) -> bool:
     return manifest_for(provider) is not None
 
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if IS_WIN:
+        import ctypes
+
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        k32.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _pidfile(machine: str) -> Path:
+    return agentrator_home() / f"terminals-{make_agent_id(machine)}.pid"
+
+
+def service_maybe_running(machine: str) -> bool:
+    """A terminal service process for this machine seems alive (it may be reconnecting)."""
+    try:
+        return _pid_alive(int(_pidfile(machine).read_text().strip()))
+    except (OSError, ValueError):
+        return False
+
+
 async def ping_service(nc, subject: str, wait: float = 7.0) -> dict | None:
     """Ask the running terminal service to answer. Keep asking for a few seconds:
     after the broker restarts, a running service needs a moment to reconnect."""
@@ -681,7 +716,7 @@ async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> i
     if nc is None:
         return 0
     subject = control_subject(make_agent_id(machine))
-    reply = await ping_service(nc, subject)
+    reply = await ping_service(nc, subject, wait=7.0 if service_maybe_running(machine) else 0.0)
     if reply is not None:
         log.info("a terminal service is already running here: %s", json.dumps(reply))
         await nc.drain()
@@ -704,8 +739,15 @@ async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> i
 
     await nc.subscribe(subject, cb=on_control)
     await host.start()
+    pidfile = _pidfile(machine)
+    with contextlib.suppress(OSError):
+        pidfile.parent.mkdir(parents=True, exist_ok=True)
+        pidfile.write_text(str(os.getpid()))
     log.info("terminal service running for %s (pid %d)", machine, os.getpid())
     await stop.wait()
     await host.stop()  # ends the agents
+    with contextlib.suppress(OSError):
+        if pidfile.read_text().strip() == str(os.getpid()):
+            pidfile.unlink()
     await nc.drain()
     return 0
