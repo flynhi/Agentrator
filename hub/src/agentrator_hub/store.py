@@ -119,12 +119,12 @@ class Store:
         else:
             changed = existing["state"] != state
             self._x(
-                """UPDATE agents SET name=?, project=?, machine=?, adapter=?, state=?, paused=?,
+                """UPDATE agents SET name=?, project=?, machine=?, adapter=?, state=?, state_message=?, paused=?,
                    capabilities=?, heartbeat_interval=?, metadata=?, last_seen=?,
                    state_changed_at=CASE WHEN ? THEN ? ELSE state_changed_at END WHERE id=?""",
                 (
                     info.get("name") or agent_id, info.get("project"), info.get("machine"),
-                    info.get("adapter"), state, int(paused), json.dumps(info.get("capabilities") or []),
+                    info.get("adapter"), state, info.get("state_message"), int(paused), json.dumps(info.get("capabilities") or []),
                     info.get("heartbeat_interval"), json.dumps(info.get("metadata") or {}), now,
                     int(changed), now, agent_id,
                 ),
@@ -282,6 +282,9 @@ class Store:
                 (env["id"], env["agent_id"], env["type"], env["ts"], env.get("command_id"), json.dumps(env.get("payload") or {})),
             )
             return int(cur.lastrowid or 0)
+
+    def recent_events(self, limit: int = 100) -> list[dict]:
+        return self.list_events(None, limit)
 
     def list_events(self, agent_id: str | None = None, limit: int = 200, after: int = 0) -> list[dict]:
         sql, args = "SELECT * FROM events WHERE seq > ?", [after]

@@ -411,6 +411,10 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
             out.append(await hub.send_command(a["id"], CommandType.JOIN_TEAM, payload))
         return out
 
+    @app.get("/activity", dependencies=[Depends(auth)])
+    async def activity(limit: int = Query(100, le=1000)) -> list[dict]:
+        return hub.store.recent_events(limit)
+
     @app.get("/tasks", dependencies=[Depends(auth)])
     async def tasks(limit: int = Query(100, le=1000)) -> list[dict]:
         return hub.store.list_tasks(None, limit)
@@ -474,7 +478,12 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
 
         watcher = asyncio.create_task(watch_disconnect())
         try:
-            await ws.send_json({"type": "snapshot", "agents": hub.store.list_agents(), "projects": hub.store.projects()})
+            await ws.send_json({
+                "type": "snapshot",
+                "agents": hub.store.list_agents(),
+                "projects": hub.store.projects(),
+                "recent": hub.store.recent_events(100),
+            })
             while not watcher.done():
                 getter = asyncio.create_task(q.get())
                 done, _ = await asyncio.wait({getter, watcher}, return_when=asyncio.FIRST_COMPLETED)

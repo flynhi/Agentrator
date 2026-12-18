@@ -153,3 +153,15 @@ def test_gemini_cli_jsonl_sessions(tmp_path):
     assert (s.id, s.project_path, s.title) == ("g-1", "C:\\work\\shop", "Explain the cart")
     from datetime import datetime, timezone
     assert s.updated_at == datetime(2026, 12, 17, 16, 31, tzinfo=timezone.utc).timestamp()
+
+
+def test_tool_internal_folders_are_ignored_and_casing_tidied():
+    from agentrator_connector.providers import Session, combine
+
+    sessions = [
+        Session("claude", "a", "C:\\Users\\me\\.claude-mem\\observer-sessions\\-67", "x", 10, ""),
+        Session("gemini", "b", "c:\\users\\me\\shop", "y", 30, ""),
+        Session("claude", "c", "C:\\Users\\me\\Shop", "z", 20, ""),
+    ]
+    projects, _ = combine(sessions)
+    assert [(p.path, p.name, p.session_count) for p in projects] == [("C:\\Users\\me\\Shop", "Shop", 2)]

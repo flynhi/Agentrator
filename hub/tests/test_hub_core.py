@@ -102,6 +102,7 @@ async def test_offline_detection_and_queue_on_reconnect(hub):
     await a2.start()  # restart re-registers; hub flushes the queue
     try:
         await wait_task(c, r.json()["payload"]["task_id"], "done")
+        assert (await get_agent(c, "agent-c"))["state_message"] is None  # "missed heartbeats" cleared
         assert ("agent-c", "when back") in log
     finally:
         await a2.stop()

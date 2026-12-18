@@ -453,6 +453,22 @@ def detect(
     return providers, sessions
 
 
+# Folders that tools create for their own background sessions, not user projects
+# (e.g. claude-mem's observer sessions). Extend with AGENTRATOR_IGNORE_PATHS
+# (comma-separated path fragments).
+IGNORED_PATH_PARTS = (".claude-mem", "observer-sessions")
+
+
+def _ignored(path: str) -> bool:
+    parts = IGNORED_PATH_PARTS + tuple(p for p in os.environ.get("AGENTRATOR_IGNORE_PATHS", "").split(",") if p)
+    low = path.replace("\\", "/").lower()
+    return any(part.lower() in low for part in parts)
+
+
+def _tidy_path(p: str) -> str:
+    return p[0].upper() + p[1:] if len(p) > 1 and p[1] == ":" else p
+
+
 def combine(sessions: list[Session], *, sessions_per_project: int = 50) -> tuple[list[Project], list[Session]]:
     projects: dict[str, Project] = {}
     unassigned: list[Session] = []
@@ -460,11 +476,17 @@ def combine(sessions: list[Session], *, sessions_per_project: int = 50) -> tuple
         if not s.project_path:
             unassigned.append(s)
             continue
+        if _ignored(s.project_path):
+            continue
+        s.project_path = _tidy_path(s.project_path)
         key = normalize_project_path(s.project_path)
         p = projects.get(key)
         if p is None:
             name = Path(s.project_path.replace("\\", "/")).name or s.project_path
             p = projects[key] = Project(path=s.project_path, name=name)
+        elif p.path[2:].islower() and not s.project_path[2:].islower():
+            p.path = s.project_path  # prefer the real casing over a lowercased copy (Gemini)
+            p.name = Path(s.project_path.replace("\\", "/")).name or p.name
         if s.provider not in p.providers:
             p.providers.append(s.provider)
         p.session_count += 1

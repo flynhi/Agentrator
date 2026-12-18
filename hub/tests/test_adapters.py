@@ -166,7 +166,7 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
         assert ids["desk-t9"]["name"] == "Claude Code t9"
         assert ids["desk-t9"]["project"] == "api"  # launch folder, not the wrapping shell's
         # Gemini CLI reports nothing to Herdr; its window title gives the state.
-        assert ids["desk-t11"]["state"] == "idle" and ids["desk-t11"]["name"] == "gemini t11"
+        assert ids["desk-t11"]["state"] == "idle" and ids["desk-t11"]["name"] == "Gemini CLI t11"
         st = json.loads(state_file.read_text())
         st["terminals"][3]["title"] = "✦  Thinking about docs"
         state_file.write_text(json.dumps(st))

@@ -16,8 +16,10 @@ Build Agentrator in three stages (hub core, dashboard, end-to-end demo). See [CO
 
 - 2026-12-17: Stage 02 dashboard built in `web/` (Agents, Projects, Fleet views; live over WebSocket; desktop alerts). Served by the hub at `/ui/`. Checked with Playwright against `examples/demo_agents.py`; no console errors.
 
+- 2026-12-18: Stage 03 run on the owner's PC (C:\Projects\Agentrator-run) with `scripts\start.ps1`: 2 Herdr App agents (Antigravity blocked, Gemini idle), 65 projects, 362 sessions, pause/resume verified without touching terminals. Fixed: agent names from app not title, stale state messages on re-register, claude-mem observer folders hidden, path casing, recent activity on load, quiet NATS retry. 29 tests pass.
+
 ## Next step
-Stage 03, end to end: [stages/03_end-to-end/CONTEXT.md](stages/03_end-to-end/CONTEXT.md). Run it on the owner's Windows PC with Herdr App.
+Owner to try it day to day. Candidates: Gemini CLI title states once its auth works; send tasks to real agents from the dashboard (not yet exercised on the PC); phone access via `-Lan` and ntfy; merge to a main branch.
 
 ## Decisions
 Recorded in [references/architecture.md](references/architecture.md#decisions).

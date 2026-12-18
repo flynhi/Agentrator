@@ -75,6 +75,13 @@ def state_from_title(title: str | None) -> tuple[str, str] | None:
     return None
 
 
+APP_LABELS = {
+    "claude-code": "Claude Code", "claude": "Claude Code", "antigravity": "Antigravity", "agy": "Antigravity",
+    "codex": "Codex", "opencode": "OpenCode", "gemini": "Gemini CLI", "copilot": "Copilot", "kiro-cli": "Kiro",
+    "cursor-agent": "Cursor", "pi": "Pi", "goose": "Goose", "aider": "Aider", "qwen": "Qwen Code",
+}
+
+
 class HerdrError(RuntimeError):
     def __init__(self, message: str, kind: str | None = None) -> None:
         super().__init__(message)
@@ -191,8 +198,8 @@ class HcBackend:
             kind = (status_obj or {}).get("app") or (from_title or ("",))[0] or listed_kind or "agent"
             if from_title:
                 status_obj = {"state": from_title[1], "app": kind, "source": "title"}
-            title = None if from_title else detail.get("title")
-            name = detail.get("name") or f"{title or kind} {address}"
+            # Titles are unreliable names (cmd.exe paths, task summaries), so use the app.
+            name = detail.get("name") or f"{APP_LABELS.get(kind, kind)} {address}"
             agents.append(
                 HerdrAgent(
                     key=address,

@@ -38,7 +38,7 @@ export const useHub = create<HubState>((set) => ({
 }));
 
 type WireMessage =
-  | { type: "snapshot"; agents: Agent[]; projects: ProjectSummary[] }
+  | { type: "snapshot"; agents: Agent[]; projects: ProjectSummary[]; recent?: HubEvent[] }
   | { type: "event"; seq: number; event: HubEvent; agent: Agent | null }
   | { type: "command"; command: { agent_id: string } }
   | { type: "inventory"; machine_id: string };
@@ -80,6 +80,7 @@ export function connectHub(queryClient: QueryClient): () => void {
           connection: "live",
           agents: Object.fromEntries(msg.agents.map((a) => [a.id, a])),
           projects: msg.projects,
+          feed: msg.recent ?? [],
         });
         queryClient.invalidateQueries();
       } else if (msg.type === "event") {

@@ -108,6 +108,21 @@ def _hook(args: argparse.Namespace) -> int:
     return 0
 
 
+async def connect_with_retry(url: str, name: str, wait: float = 60.0):
+    """Connect to NATS, retrying quietly while the broker starts."""
+    deadline = asyncio.get_running_loop().time() + wait
+    delay = 0.5
+    while True:
+        try:
+            return await nats.connect(url, name=name, max_reconnect_attempts=-1, connect_timeout=3)
+        except Exception as exc:
+            if asyncio.get_running_loop().time() > deadline:
+                raise RuntimeError(f"can't reach NATS at {url}: {exc}") from None
+            logging.info("waiting for NATS at %s ...", url)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 5)
+
+
 async def publish_inventory(nc, inv: Inventory) -> None:
     await nc.publish(inventory_subject(make_agent_id(inv.machine)), json.dumps(inv.to_dict()).encode())
     await nc.flush()
@@ -171,7 +186,7 @@ def _run(args: argparse.Namespace) -> int:
                 loop.add_signal_handler(sig, stop.set)
             except NotImplementedError:  # Windows
                 pass
-        nc = await nats.connect(args.nats, name=f"agentrator-run:{machine}", max_reconnect_attempts=-1)
+        nc = await connect_with_retry(args.nats, f"agentrator-run:{machine}")
         inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
         await publish_inventory(nc, inv)
         names = ", ".join(p.name for p in inv.providers) or "none"
