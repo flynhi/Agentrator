@@ -82,3 +82,9 @@ None.
   in New agent; hub API `POST/DELETE /machines/{id}/accounts`. Agents are named
   "<account or tool> #n" (lowest free number). Terminals hides offline agents. Desktop
   skips `uv sync` when nothing changed (faster start).
+- 2026-12-18: Checked on the owner's Windows PC at ed73ec0: Desktop App installer built and
+  installed per-user (Desktop + Start menu shortcuts); own terminals, restart survival,
+  terminal layouts, themes and the Accounts dialog work. Windows tests: 33 pass, 5 skip,
+  5 fail (`hub/tests/test_adapters.py` uses a `#!/bin/sh` fake `hc`; needs a Windows skip
+  or `.cmd` wrapper). How to update, test and hand off on that PC:
+  [docs/windows-runbook.md](docs/windows-runbook.md).
