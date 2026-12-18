@@ -161,7 +161,9 @@ class ServiceManager extends EventEmitter {
   _run(cmd, args, opts = {}) {
     // Synchronous helper for one-off setup steps (uv sync, npm build).
     const out = this._log("setup");
-    const r = spawnSync(cmd, args, { cwd: opts.cwd || this.root, stdio: ["ignore", out, out], windowsHide: true, shell: !!opts.shell, env: { ...process.env, ...this.env } });
+    const common = { cwd: opts.cwd || this.root, stdio: ["ignore", out, out], windowsHide: true, env: { ...process.env, ...this.env } };
+    // With a shell, pass one command line (passing an args array to a shell is deprecated, DEP0190).
+    const r = opts.shell ? spawnSync([cmd, ...args].join(" "), { ...common, shell: true }) : spawnSync(cmd, args, common);
     fs.closeSync(out);
     if (r.status !== 0) throw new Error(`${path.basename(cmd)} ${args.join(" ")} failed (exit ${r.status}); see ${path.join(this.logDir, "setup.log")}`);
   }

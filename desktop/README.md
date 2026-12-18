@@ -29,7 +29,7 @@ not code-signed yet, so Windows SmartScreen asks you to confirm ("More info" →
 ```
 cd desktop
 npm install
-npm start          # runs the app from source
+npm start          # runs the app from source (downloads Electron on first run)
 npm test           # logic tests (alerts, settings, folder detection)
 npm run dist:win   # Windows installer into desktop/dist (on Windows)
 ```

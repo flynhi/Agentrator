@@ -11,7 +11,8 @@
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
     "dist:win": "electron-builder --win nsis --publish never",
-    "dist:dir": "electron-builder --dir --publish never"
+    "dist:dir": "electron-builder --dir --publish never",
+    "prestart": "node scripts/ensure-electron.cjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",
