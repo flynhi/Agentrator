@@ -126,7 +126,10 @@ async def connect_with_retry(url: str, name: str, wait: float = 60.0):
 async def publish_inventory(nc, inv: Inventory, launchable: list[dict] | None = None) -> None:
     data = inv.to_dict()
     if launchable is not None:
+        from .terminals import load_accounts
+
         data["launchable"] = launchable  # agent tools this machine can start in its own terminals
+        data["accounts"] = load_accounts()
     await nc.publish(inventory_subject(make_agent_id(inv.machine)), json.dumps(data).encode())
     await nc.flush()
 

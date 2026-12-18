@@ -234,8 +234,16 @@ class ServiceManager extends EventEmitter {
     if (!uv) throw new Error('uv not found. Install it: powershell -c "irm https://astral.sh/uv/install.ps1 | iex"');
 
     this._status("starting", "Preparing Python environment…");
+    const stamp = path.join(this.root, ".venv", ".agentrator-synced");
+    const inputs = ["uv.lock", "pyproject.toml", "hub/pyproject.toml", "connector/pyproject.toml"].map((f) => path.join(this.root, f));
+    const newestInput = Math.max(...inputs.map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0)));
+    const upToDate = fs.existsSync(stamp) && fs.statSync(stamp).mtimeMs >= newestInput;
     try {
-      this._run(uv, ["sync", "--quiet"]);
+      // Skip when nothing changed since the last sync: starts are much faster.
+      if (!upToDate) {
+        this._run(uv, ["sync", "--quiet"]);
+        fs.writeFileSync(stamp, new Date().toISOString());
+      }
     } catch (err) {
       // The agents' terminal service keeps running across restarts and may hold
       // files uv wants to replace. Carry on with the environment we have.

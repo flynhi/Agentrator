@@ -15,6 +15,8 @@ Both apps use the same hub, so you can keep the Desktop App on your PC and use t
 
 Click **New agent**, pick the tool (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Copilot, Kiro, …, whichever is installed on that PC) and the project folder. The connector on that PC opens the agent in its own terminal, and the dashboard shows it live in the **Terminal** tab: watch it, type into it, answer its permission questions. **Terminals** shows all of them side by side. Agentrator reads each screen to know whether the agent is working, needs you, or is done, so tasks you send are tracked to the end. Herdr / Herdr App still work as an optional source of agents. Turn this off with `agentrator-connector run --no-terminals`.
 
+**Several accounts.** Have two Claude (or Codex) accounts? In New agent, click **Add account** and name it (for example "Claude Work"). Each account gets its own login folder on that PC; its first agent asks you to sign in once, in its Terminal tab. Agents are named after their account: "Claude Work #1", "Claude Work #2", "Claude Personal #1". They hand off work and form teams like any other agents. Use accounts that are genuinely yours (e.g. work and personal) and within each plan's terms.
+
 ## Quick start on Windows (script)
 
 ```powershell

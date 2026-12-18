@@ -2,6 +2,7 @@
 Code does, so the real detection rules apply: idle prompt, a working spinner,
 and a permission question."""
 
+import os
 import sys
 import time
 
@@ -12,7 +13,8 @@ def draw(body: str, footer: str) -> None:
 
 
 sys.stdout.write("\x1b]0;Fake agent\x07")
-draw("Welcome to the fake agent", "? for shortcuts")
+config = os.environ.get("CLAUDE_CONFIG_DIR")
+draw("Welcome to the fake agent" + (f"\r\nconfig: {config}" if config else ""), "? for shortcuts")
 for line in sys.stdin:
     text = line.strip().replace("\x1b[200~", "").replace("\x1b[201~", "")
     if not text:

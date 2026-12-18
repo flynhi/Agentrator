@@ -24,6 +24,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="test uses a POS
 
 @pytest.fixture
 def fake_claude(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTRATOR_HOME", str(tmp_path / "agentrator-home"))
     exe = tmp_path / "bin" / "claude"
     exe.parent.mkdir()
     exe.write_text(f"#!/bin/sh\nexec {sys.executable} -u {FAKE} \"$@\"\n")
@@ -59,7 +60,7 @@ async def test_start_agent_in_terminal_dispatch_and_watch(hub, tmp_path, fake_cl
 
         await eventually(idle)
         a = await _agent(c, agent_id)
-        assert a["project"] == "shop-site" and a["name"] == "Claude Code" and a["adapter"] == "agentrator"
+        assert a["project"] == "shop-site" and a["name"] == "Claude Code #1" and a["adapter"] == "agentrator"
         assert a["metadata"]["terminal"] is True
 
         # Live terminal: history first, then new output; typing reaches the agent.
@@ -207,3 +208,51 @@ async def test_terminal_service_outlives_hub_and_broker_restarts(tmp_path, fake_
         await nc.close()
         proc.terminate()
         proc.wait(5)
+
+
+async def test_two_claude_accounts(hub, tmp_path, fake_claude):
+    c = hub["client"]
+    nc = await nats.connect(hub["nats_url"])
+    host = TerminalHost(nc, "desk", detect_interval=0.1, heartbeat_interval=0.5)
+    await host.start()
+    project = tmp_path / "app"
+    project.mkdir()
+    try:
+        r = await c.post("/machines/desk/accounts", json={"provider": "claude", "name": "Claude Work"})
+        assert r.status_code == 201, r.text
+        work = r.json()["accounts"][0]
+        assert work["id"] == "claude-claude-work" and work["dir"].endswith("claude-claude-work")
+        assert (await c.post("/machines/desk/accounts", json={"provider": "claude", "name": "claude work"})).status_code == 400
+        assert (await c.post("/machines/desk/accounts", json={"provider": "gemini", "name": "G"})).status_code == 400
+        personal = (await c.post("/machines/desk/accounts", json={"provider": "claude", "name": "Claude Personal"})).json()["accounts"][1]
+
+        async def start(account=None):
+            body = {"provider": "claude", "cwd": str(project), **({"account": account} if account else {})}
+            r = await c.post("/machines/desk/agents", json=body)
+            assert r.status_code == 201, r.text
+            aid = r.json()["agent_id"]
+            await eventually(lambda: _registered(c, aid))
+            return (await c.get(f"/agents/{aid}")).json()
+
+        w1, w2, p1, d1 = await start(work["id"]), await start(work["id"]), await start(personal["id"]), await start()
+        assert [w1["name"], w2["name"], p1["name"], d1["name"]] == ["Claude Work #1", "Claude Work #2", "Claude Personal #1", "Claude Code #1"]
+        assert w1["metadata"]["account"] == "Claude Work"
+        # Each account's agent runs with that account's own settings folder.
+        snap = await nc.request(f"agentrator.terminals.{w1['id']}.snapshot", b"", timeout=5)
+        await eventually(lambda: _true(work["dir"] in host.agents[w1["id"]].session.screen_text()))
+        assert "config:" not in host.agents[d1["id"]].session.screen_text()
+        assert snap.data
+        # A closed number is reused.
+        await c.post(f"/agents/{w1['id']}/commands", json={"type": "close"})
+        await eventually(lambda: _true(w1["id"] not in host.agents), timeout=10)
+        assert (await start(work["id"]))["name"] == "Claude Work #1"
+        assert (await c.post("/machines/desk/agents", json={"provider": "claude", "cwd": str(project), "account": "nope"})).status_code == 400
+        removed = (await c.delete(f"/machines/desk/accounts/{personal['id']}")).json()["accounts"]
+        assert [a["name"] for a in removed] == ["Claude Work"]
+    finally:
+        await host.stop()
+        await nc.drain()
+
+
+async def _registered(c, aid):
+    return (await c.get(f"/agents/{aid}")).status_code == 200

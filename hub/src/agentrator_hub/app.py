@@ -152,6 +152,16 @@ class Hub:
         self.store.put_inventory(machine_id, data)
         self._fanout({"type": "inventory", "machine_id": machine_id, "summary": inventory_summary(data)})
 
+    def update_accounts(self, machine_id: str, accounts: list) -> None:
+        inv = self.store.get_inventory(machine_id)
+        if inv is None:
+            return
+        inv.pop("machine_id", None)
+        inv.pop("received_at", None)
+        inv["accounts"] = accounts
+        self.store.put_inventory(machine_id, inv)
+        self._fanout({"type": "inventory", "machine_id": machine_id, "summary": inventory_summary(inv)})
+
     async def handle_event(self, env: Envelope) -> None:
         aid, p, t = env.agent_id, env.payload, env.type
         before = self.store.get_agent(aid)
@@ -347,6 +357,7 @@ def inventory_summary(inv: dict[str, Any]) -> dict[str, Any]:
         "providers": [{k: p.get(k) for k in ("id", "name", "installed", "session_count")} for p in inv.get("providers", [])],
         "project_count": len(inv.get("projects", [])),
         "launchable": inv.get("launchable"),  # None: this connector can't start agents
+        "accounts": inv.get("accounts") or [],
     }
 
 
@@ -389,6 +400,12 @@ class LaunchIn(BaseModel):
     cwd: str
     cols: int = 120
     rows: int = 36
+    account: str | None = None
+
+
+class AccountIn(BaseModel):
+    provider: str
+    name: str
 
 
 def create_app(settings: Settings | None = None, notifier: Notifier | None = None) -> FastAPI:
@@ -550,6 +567,32 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         if not reply.get("ok"):
             raise HTTPException(400, reply.get("error") or "could not start the agent")
         return reply
+
+    async def accounts_request(machine_id: str, body: dict) -> dict:
+        assert hub.nc is not None
+        try:
+            subject = launch_subject(machine_id).rsplit(".", 1)[0] + ".accounts"
+        except ValueError:
+            raise HTTPException(404, "unknown machine") from None
+        try:
+            msg = await hub.nc.request(subject, json.dumps(body).encode(), timeout=10)
+        except Exception:
+            raise HTTPException(503, "that machine's connector didn't answer") from None
+        reply = json.loads(msg.data)
+        if not reply.get("ok"):
+            raise HTTPException(400, reply.get("error") or "failed")
+        hub.update_accounts(machine_id, reply.get("accounts") or [])
+        return reply
+
+    @app.post("/machines/{machine_id}/accounts", dependencies=[Depends(auth)], status_code=201)
+    async def add_account(machine_id: str, body: AccountIn) -> dict:
+        """Add a login (e.g. a second Claude account) on that machine; it gets its own settings folder."""
+        return await accounts_request(machine_id, {"op": "add", "provider": body.provider, "name": body.name})
+
+    @app.delete("/machines/{machine_id}/accounts/{account_id}", dependencies=[Depends(auth)])
+    async def remove_account(machine_id: str, account_id: str) -> dict:
+        """Forget an account (its folder, with the login, stays on that machine)."""
+        return await accounts_request(machine_id, {"op": "remove", "id": account_id})
 
     @app.websocket("/agents/{agent_id}/terminal")
     async def terminal(ws: WebSocket, agent_id: str) -> None:

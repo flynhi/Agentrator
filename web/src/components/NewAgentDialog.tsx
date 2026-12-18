@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { FolderOpen, Plus, X } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FolderOpen, Plus, Trash2, UserRound, X } from "lucide-react";
 
-import { hub } from "@/lib/api";
+import { hub, type Account } from "@/lib/api";
 import { useHub } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/button";
@@ -18,7 +18,7 @@ export function NewAgentDialog() {
 function Dialog({ preset }: { preset: { machineId?: string; cwd?: string } }) {
   const close = () => useHub.getState().openNewAgent(null);
   const select = useHub((s) => s.select);
-  const machines = useQuery({ queryKey: ["machines"], queryFn: hub.machines });
+  const machines = useQuery({ queryKey: ["machines"], queryFn: hub.machines, refetchOnMount: "always" });
   const inventory = useQuery({ queryKey: ["inventory"], queryFn: hub.inventory });
   const usable = (machines.data ?? []).filter((m) => m.launchable);
   const [machineId, setMachineId] = useState(preset?.machineId ?? "");
@@ -43,8 +43,41 @@ function Dialog({ preset }: { preset: { machineId?: string; cwd?: string } }) {
     [inventory.data, machineId],
   );
 
+  // Accounts: Claude Code and Codex can run with several logins side by side.
+  const qc = useQueryClient();
+  const supportsAccounts = provider === "claude" || provider === "codex";
+  const [fresh, setFresh] = useState<{ machineId: string; list: Account[] } | null>(null); // newest list from an add/remove
+  const accounts = ((fresh?.machineId === machineId ? fresh.list : null) ?? machine?.accounts ?? []).filter((a) => a.provider === provider);
+  const [account, setAccount] = useState<string>("");
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  // Forget the chosen account if it doesn't belong to the chosen tool and machine.
+  useEffect(() => {
+    if (account && !accounts.some((a) => a.id === account)) setAccount("");
+  }, [account, accounts]);
+  const addAccount = useMutation({
+    mutationFn: () => hub.addAccount(machineId, provider, newName.trim()),
+    onSuccess: (r) => {
+      setFresh({ machineId, list: r.accounts });
+      qc.invalidateQueries({ queryKey: ["machines"] });
+      const made = r.accounts.find((a) => a.name.toLowerCase() === newName.trim().toLowerCase());
+      if (made) setAccount(made.id);
+      setAdding(false);
+      setNewName("");
+    },
+  });
+  const removeAccount = useMutation({
+    mutationFn: (id: string) => hub.removeAccount(machineId, id),
+    onSuccess: (r) => {
+      setFresh({ machineId, list: r.accounts });
+      setAccount("");
+      qc.invalidateQueries({ queryKey: ["machines"] });
+    },
+  });
+  const toolName = tools.find((t) => t.id === provider)?.name ?? "";
+
   const launch = useMutation({
-    mutationFn: () => hub.launch(machineId, { provider, cwd: cwd.trim() }),
+    mutationFn: () => hub.launch(machineId, { provider, cwd: cwd.trim(), account: account || null }),
     onSuccess: (r) => setWaiting(r.agent_id),
   });
   // Open the new agent once the hub has it.
@@ -113,6 +146,73 @@ function Dialog({ preset }: { preset: { machineId?: string; cwd?: string } }) {
               )}
             </Field>
           )}
+          {machine && supportsAccounts && (
+            <Field label="Account">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <AccountChip on={!account} onClick={() => setAccount("")} title={`The login ${toolName} normally uses on this PC`}>
+                  {toolName} (usual login)
+                </AccountChip>
+                {accounts.map((a) => (
+                  <AccountChip key={a.id} on={account === a.id} onClick={() => setAccount(a.id)} title={`Own login and settings in ${a.dir}`}>
+                    {a.name}
+                    {account === a.id && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        title="Remove this account from the list (its login folder stays on the PC)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (window.confirm(`Remove ${a.name} from Agentrator? Its login folder stays on the PC.`)) removeAccount.mutate(a.id);
+                        }}
+                        className="ml-0.5 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-3" />
+                      </span>
+                    )}
+                  </AccountChip>
+                ))}
+                {adding ? (
+                  <span className="flex items-center gap-1">
+                    <input
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (newName.trim()) addAccount.mutate();
+                        }
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setAdding(false);
+                        }
+                      }}
+                      placeholder={provider === "claude" ? "Claude Work" : "Codex Work"}
+                      className="h-7 w-36 rounded-md border bg-transparent px-2 text-xs outline-none"
+                      autoFocus
+                    />
+                    <Button type="button" size="sm" variant="outline" disabled={!newName.trim()} loading={addAccount.isPending} onClick={() => addAccount.mutate()}>
+                      Add
+                    </Button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAdding(true)}
+                    title={`Add another ${toolName} login. Its first agent asks you to sign in once, in its terminal.`}
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    <Plus className="size-3" /> Add account
+                  </button>
+                )}
+              </div>
+              {addAccount.error && <p className="mt-1 text-xs text-destructive">{String(addAccount.error.message)}</p>}
+              {account && (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  New to this account? Sign in once in the agent's Terminal tab; it stays signed in after that.
+                </p>
+              )}
+            </Field>
+          )}
           {machine && (
             <Field label="Project folder">
               <div className="flex items-center gap-2 rounded-md border px-2">
@@ -162,5 +262,23 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <div className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</div>
       {children}
     </div>
+  );
+}
+
+function AccountChip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-pressed={on}
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs text-muted-foreground hover:text-foreground",
+        on && "border-primary/60 bg-primary/10 text-foreground",
+      )}
+    >
+      <UserRound className="size-3" />
+      {children}
+    </button>
   );
 }

@@ -71,6 +71,62 @@ def control_subject(machine_id: str) -> str:
     return launch_subject(machine_id).rsplit(".", 1)[0] + ".terminals"
 
 
+# ---- accounts: several logins of one tool on one PC ------------------------------------
+
+# The setting each tool reads to find its login and settings folder.
+ACCOUNT_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+
+
+def agentrator_home() -> Path:
+    return Path(os.environ.get("AGENTRATOR_HOME") or Path.home() / ".agentrator")
+
+
+def accounts_subject(machine_id: str) -> str:
+    return launch_subject(machine_id).rsplit(".", 1)[0] + ".accounts"
+
+
+def load_accounts() -> list[dict[str, str]]:
+    """This PC's extra accounts: [{id, provider, name, dir}]. The tool's normal login is not listed."""
+    try:
+        data = json.loads((agentrator_home() / "accounts.json").read_text("utf-8"))
+        return [a for a in data if isinstance(a, dict) and a.get("provider") in ACCOUNT_ENV]
+    except (OSError, ValueError):
+        return []
+
+
+def _save_accounts(accounts: list[dict[str, str]]) -> None:
+    home = agentrator_home()
+    home.mkdir(parents=True, exist_ok=True)
+    tmp = home / "accounts.json.tmp"
+    tmp.write_text(json.dumps(accounts, indent=2), "utf-8")
+    os.replace(tmp, home / "accounts.json")
+
+
+def add_account(provider: str, name: str) -> dict[str, str]:
+    if provider not in ACCOUNT_ENV:
+        raise ValueError(f"accounts are supported for {', '.join(PROVIDERS[p][0] for p in ACCOUNT_ENV)}")
+    name = " ".join(name.split())[:60]
+    if not name:
+        raise ValueError("give the account a name, for example Claude Work")
+    accounts = load_accounts()
+    if any(a["name"].lower() == name.lower() for a in accounts):
+        raise ValueError(f"there is already an account named {name}")
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "account"
+    base, n = f"{provider}-{slug}", 2
+    acct_id = base
+    while any(a["id"] == acct_id for a in accounts):
+        acct_id, n = f"{base}-{n}", n + 1
+    acct = {"id": acct_id, "provider": provider, "name": name, "dir": str(agentrator_home() / "accounts" / acct_id)}
+    Path(acct["dir"]).mkdir(parents=True, exist_ok=True)
+    _save_accounts([*accounts, acct])
+    return acct
+
+
+def remove_account(acct_id: str) -> None:
+    """Forget an account. Its folder (login and history) stays on disk."""
+    _save_accounts([a for a in load_accounts() if a["id"] != acct_id])
+
+
 def installed_providers() -> list[dict[str, str]]:
     """Agents this machine can start (their executable is on PATH)."""
     return [{"id": pid, "name": label} for pid, (label, exe) in PROVIDERS.items() if shutil.which(exe)]
@@ -285,6 +341,7 @@ class TerminalHost:
     async def start(self) -> None:
         self._subs.append(await self.nc.subscribe(launch_subject(self.machine_id), cb=self._on_launch))
         self._subs.append(await self.nc.subscribe(RESCAN_SUBJECT, cb=self._on_rescan))
+        self._subs.append(await self.nc.subscribe(accounts_subject(self.machine_id), cb=self._on_accounts))
         self._loop_task = asyncio.create_task(self._detect_loop())
 
     async def announce_all(self) -> None:
@@ -313,14 +370,44 @@ class TerminalHost:
     async def _on_launch(self, msg) -> None:
         try:
             req = json.loads(msg.data or b"{}")
-            agent_id = await self.launch(req.get("provider", ""), req.get("cwd") or str(Path.home()), int(req.get("cols") or 120), int(req.get("rows") or 36))
+            agent_id = await self.launch(
+                req.get("provider", ""), req.get("cwd") or str(Path.home()), int(req.get("cols") or 120), int(req.get("rows") or 36),
+                account=req.get("account") or None,
+            )
             reply = {"ok": True, "agent_id": agent_id}
         except Exception as exc:
             reply = {"ok": False, "error": str(exc)}
         if msg.reply:
             await self.nc.publish(msg.reply, json.dumps(reply).encode())
 
-    async def launch(self, provider: str, cwd: str, cols: int = 120, rows: int = 36) -> str:
+    async def _on_accounts(self, msg) -> None:
+        """Request/reply: {"op": "list"} | {"op": "add", provider, name} | {"op": "remove", id}."""
+        try:
+            req = json.loads(msg.data or b"{}")
+            op = req.get("op", "list")
+            if op == "add":
+                add_account(str(req.get("provider", "")), str(req.get("name", "")))
+            elif op == "remove":
+                remove_account(str(req.get("id", "")))
+            reply: dict[str, Any] = {"ok": True, "accounts": load_accounts()}
+        except Exception as exc:
+            reply = {"ok": False, "error": str(exc)}
+        if msg.reply:
+            await self.nc.publish(msg.reply, json.dumps(reply).encode())
+
+    def _next_name(self, label: str) -> str:
+        """"Claude Work #1", "#2", …: the lowest number not used by a running agent."""
+        used = set()
+        for a in self.agents.values():
+            m = re.fullmatch(re.escape(label) + r" #(\d+)", a.connector.name)
+            if m:
+                used.add(int(m.group(1)))
+        n = 1
+        while n in used:
+            n += 1
+        return f"{label} #{n}"
+
+    async def launch(self, provider: str, cwd: str, cols: int = 120, rows: int = 36, account: str | None = None) -> str:
         if provider not in PROVIDERS:
             raise ValueError(f"unknown agent tool {provider!r}")
         if not Path(cwd).is_dir():
@@ -329,18 +416,30 @@ class TerminalHost:
         label = PROVIDERS[provider][0]
         agent_id = make_agent_id(self.machine, provider, uuid.uuid4().hex[:6])
         env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor", "AGENTRATOR_AGENT_ID": agent_id}
+        acct = None
+        if account:
+            acct = next((a for a in load_accounts() if a["id"] == account), None)
+            if acct is None:
+                raise ValueError(f"unknown account {account!r}")
+            if acct["provider"] != provider:
+                raise ValueError(f"{acct['name']} is an account for {PROVIDERS[acct['provider']][0]}, not {label}")
+            Path(acct["dir"]).mkdir(parents=True, exist_ok=True)
+            env[ACCOUNT_ENV[provider]] = acct["dir"]  # its own login and settings
+            label = acct["name"]
         session = TerminalSession(agent_id, provider, cwd, cols, rows)
         project = Path(cwd).name or cwd
-        same = sum(1 for a in self.agents.values() if a.session.provider == provider and a.session.cwd == cwd)
         conn = AgentConnector(
             agent_id,
-            name=f"{label} {same + 1}" if same else label,
+            name=self._next_name(label),
             project=project,
             machine=self.machine,
             adapter="agentrator",
             nc=self.nc,
             heartbeat_interval=self.heartbeat_interval,
-            metadata={"kind": provider, "cwd": cwd, "terminal": True, "argv": argv[-1:]},
+            metadata={
+                "kind": provider, "cwd": cwd, "terminal": True, "argv": argv[-1:],
+                **({"account": acct["name"], "account_id": acct["id"]} if acct else {}),
+            },
         )
         agent = _Agent(session, conn)
         conn.set_handler(CommandType.DISPATCH, lambda ctx, a=agent: self._dispatch(a, ctx))

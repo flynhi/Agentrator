@@ -112,6 +112,15 @@ export interface MachineSummary {
   project_count: number;
   /** Agent tools this machine can start in Agentrator's own terminals (null: not enabled). */
   launchable?: { id: string; name: string }[] | null;
+  /** Extra logins on that machine (e.g. a second Claude account), each with its own settings folder. */
+  accounts?: Account[];
+}
+
+export interface Account {
+  id: string;
+  provider: string;
+  name: string;
+  dir: string;
 }
 
 // Phone link from the Desktop App or start.ps1 -Lan: /ui/#token=SECRET signs in once,
@@ -214,7 +223,11 @@ export const hub = {
       method: "POST",
       body: JSON.stringify({ team, agent_ids: agentIds, instructions }),
     }),
-  launch: (machineId: string, body: { provider: string; cwd: string; cols?: number; rows?: number }) =>
+  addAccount: (machineId: string, provider: string, name: string) =>
+    api<{ accounts: Account[] }>(`/machines/${machineId}/accounts`, { method: "POST", body: JSON.stringify({ provider, name }) }),
+  removeAccount: (machineId: string, accountId: string) =>
+    api<{ accounts: Account[] }>(`/machines/${machineId}/accounts/${accountId}`, { method: "DELETE" }),
+  launch: (machineId: string, body: { provider: string; cwd: string; cols?: number; rows?: number; account?: string | null }) =>
     api<{ ok: boolean; agent_id: string }>(`/machines/${machineId}/agents`, { method: "POST", body: JSON.stringify(body) }),
   forget: (agentId: string) => api<void>(`/agents/${agentId}`, { method: "DELETE" }),
 };

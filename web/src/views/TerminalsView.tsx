@@ -27,7 +27,7 @@ type Box = { x: number; y: number; w: number; h: number; z: number };
 /** Every agent Agentrator runs. Type straight into any of them. */
 export function TerminalsView() {
   const all = useHub((s) => s.agents);
-  const agents = useMemo(() => Object.values(all).filter(hasTerminal).sort((a, b) => a.registered_at - b.registered_at), [all]);
+  const agents = useMemo(() => Object.values(all).filter((a) => hasTerminal(a) && a.state !== "offline").sort((a, b) => a.registered_at - b.registered_at), [all]);
   const openNewAgent = useHub((s) => s.openNewAgent);
   const [layout, setLayoutState] = useState<Layout>(() => (localStorage.getItem(LAYOUT_KEY) as Layout) || "grid");
   const [active, setActive] = useState<string | null>(null);

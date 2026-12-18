@@ -76,3 +76,9 @@ None.
   agents (also on the hub's rescan). `connector run --terminals-service` only advertises
   the tools. Tray: "End all agents started here…". Known gap: turning LAN mode on/off
   changes the broker secret, so end all agents first.
+- 2026-12-18: Accounts: several logins of Claude Code (`CLAUDE_CONFIG_DIR`) or Codex
+  (`CODEX_HOME`) on one PC, each with its own folder under `~/.agentrator/accounts`
+  (list in `~/.agentrator/accounts.json`, `AGENTRATOR_HOME` overrides). Chosen or added
+  in New agent; hub API `POST/DELETE /machines/{id}/accounts`. Agents are named
+  "<account or tool> #n" (lowest free number). Terminals hides offline agents. Desktop
+  skips `uv sync` when nothing changed (faster start).
