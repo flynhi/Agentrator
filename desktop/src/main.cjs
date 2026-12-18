@@ -46,6 +46,25 @@ function boot() {
   startStack();
 }
 
+// After an update, running agents are still in the old terminal service. New
+// terminal features need it restarted, which ends those agents: ask first.
+async function askRestartTerminals() {
+  const n = services?.terminalsOutdated?.agents ?? 0;
+  const { response } = await dialog.showMessageBox({
+    type: "question",
+    buttons: ["Restart now", "Later"],
+    defaultId: 1,
+    cancelId: 1,
+    title: "Agentrator was updated",
+    message: `${n} agent${n === 1 ? " is" : "s are"} still running on the previous version.`,
+    detail:
+      "New agent features start working after the agents' terminal service restarts. Restarting ends those agents and closes their terminals. " +
+      "Choose Later to keep them; you can apply it from the tray menu any time.",
+  });
+  if (response === 0 && services) services.restartTerminals();
+  updateTray();
+}
+
 // Agents started in Agentrator keep running when the app quits or restarts (they
 // live in the terminal service). This ends them all, after asking.
 async function endAllAgents() {
@@ -167,6 +186,8 @@ async function startStack() {
     status = s;
     sendStatus();
   });
+  // Ask after the window is up, so the question has context.
+  services.on("terminals-outdated", () => setTimeout(askRestartTerminals, 1500));
   try {
     await services.start();
     loadDashboard();
@@ -263,6 +284,9 @@ function updateTray() {
             },
             { label: "Restart services", click: restartStack, enabled: !services?.attached },
             { label: "End all agents started here…", click: endAllAgents, enabled: !!services && !services.attached },
+            ...(services?.terminalsOutdated
+              ? [{ label: `Apply update to agent terminals (ends ${services.terminalsOutdated.agents})…`, click: askRestartTerminals }]
+              : []),
           ]
         : [{ label: `Remote hub: ${settings.remoteUrl}`, enabled: false }]),
       { type: "separator" },

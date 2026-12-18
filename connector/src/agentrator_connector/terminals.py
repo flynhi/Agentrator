@@ -66,6 +66,19 @@ SCROLLBACK_BYTES = 256 * 1024
 _OSC = re.compile(r"\x1b\](0|2|9);([^\x07\x1b]*)(?:\x07|\x1b\\)")
 
 
+def code_version() -> str:
+    """Fingerprint of this connector's code, so the app can tell a terminal service
+    that is still running an older version after an update."""
+    import hashlib
+
+    h = hashlib.sha1()
+    root = Path(__file__).parent
+    for f in sorted([*root.rglob("*.py"), *root.rglob("*.toml")]):
+        h.update(f.relative_to(root).as_posix().encode())
+        h.update(f.read_bytes())
+    return h.hexdigest()[:12]
+
+
 def control_subject(machine_id: str) -> str:
     """Request/reply to the terminal service: {"op": "ping"} or {"op": "stop"}."""
     return launch_subject(machine_id).rsplit(".", 1)[0] + ".terminals"
@@ -626,6 +639,19 @@ def manifest_known(provider: str) -> bool:
     return manifest_for(provider) is not None
 
 
+async def ping_service(nc, subject: str, wait: float = 7.0) -> dict | None:
+    """Ask the running terminal service to answer. Keep asking for a few seconds:
+    after the broker restarts, a running service needs a moment to reconnect."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return json.loads((await nc.request(subject, b'{"op":"ping"}', timeout=1.5)).data)
+        except Exception:
+            if time.monotonic() > deadline:
+                return None
+            await asyncio.sleep(0.5)
+
+
 async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> int:
     """The terminal service: owns the agents' terminals and outlives the app, so
     agents keep running when the Desktop App (or the hub, or the broker) restarts.
@@ -647,7 +673,7 @@ async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> i
         try:
             nc = await nats.connect(
                 nats_url, name=f"agentrator-terminals:{machine}", max_reconnect_attempts=-1,
-                reconnect_time_wait=3, connect_timeout=3, error_cb=quiet_nats_error, reconnected_cb=reconnected,
+                reconnect_time_wait=2, connect_timeout=3, error_cb=quiet_nats_error, reconnected_cb=reconnected,
             )
         except Exception:
             await asyncio.sleep(delay)
@@ -655,16 +681,15 @@ async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> i
     if nc is None:
         return 0
     subject = control_subject(make_agent_id(machine))
-    try:
-        reply = await nc.request(subject, b'{"op":"ping"}', timeout=1.5)
-        log.info("a terminal service is already running here: %s", reply.data.decode())
+    reply = await ping_service(nc, subject)
+    if reply is not None:
+        log.info("a terminal service is already running here: %s", json.dumps(reply))
         await nc.drain()
         return 0
-    except Exception:
-        pass  # nobody answered: we are the one
 
     host = TerminalHost(nc, machine)
     host_box.append(host)
+    version = code_version()
 
     async def on_control(msg) -> None:
         try:
@@ -672,7 +697,7 @@ async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> i
         except Exception:
             op = None
         if msg.reply:
-            body = {"ok": True, "pid": os.getpid(), "agents": len(host.agents)}
+            body = {"ok": True, "pid": os.getpid(), "agents": len(host.agents), "version": version}
             await nc.publish(msg.reply, json.dumps(body).encode())
         if op == "stop":
             stop.set()

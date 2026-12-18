@@ -292,6 +292,18 @@ class ServiceManager extends EventEmitter {
    * updates. It steps aside if one is already running; it reconnects by itself.
    */
   _startTerminals(uv, natsUrl) {
+    // After an update, a service from before keeps the old code. With no agents in
+    // it, replace it quietly; otherwise tell the app, which asks the person.
+    const st = this.terminalsStatus();
+    this.terminalsOutdated = null;
+    if (st && st.running && st.version && st.version !== st.current) {
+      if (st.agents === 0) this.stopTerminals();
+      else {
+        this.terminalsOutdated = { agents: st.agents };
+        this.emit("terminals-outdated", this.terminalsOutdated);
+        return;
+      }
+    }
     const out = this._log("terminals");
     const child = spawn(uv, ["run", "--no-sync", "agentrator-connector", "--nats", natsUrl, "terminals"], {
       cwd: this.root,
@@ -303,6 +315,35 @@ class ServiceManager extends EventEmitter {
     fs.closeSync(out);
     child.on("error", () => {});
     child.unref();
+  }
+
+  /** { running, agents, version, current } of the terminal service, or null. */
+  terminalsStatus() {
+    const uv = which("uv");
+    if (!uv || !this.natsUrl) return null;
+    const r = spawnSync(uv, ["run", "--no-sync", "agentrator-connector", "--nats", this.natsUrl, "terminals", "--status"], {
+      cwd: this.root,
+      env: { ...process.env, ...this.env },
+      windowsHide: true,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    try {
+      return JSON.parse(String(r.stdout).trim().split("\n").pop());
+    } catch {
+      return null;
+    }
+  }
+
+  /** End the old terminal service (and its agents) and start the current one. */
+  restartTerminals() {
+    const uv = which("uv");
+    if (!uv || !this.natsUrl) return false;
+    this.stopTerminals();
+    spawnSync(process.platform === "win32" ? "timeout" : "sleep", process.platform === "win32" ? ["/t", "2", "/nobreak"] : ["2"], { windowsHide: true, shell: process.platform === "win32" });
+    this.terminalsOutdated = null;
+    this._startTerminals(uv, this.natsUrl);
+    return true;
   }
 
   /** End the terminal service and every agent running in it. */

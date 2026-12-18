@@ -198,6 +198,10 @@ async def test_terminal_service_outlives_hub_and_broker_restarts(tmp_path, fake_
         snap = await nc.request(f"agentrator.terminals.{r['agent_id']}.snapshot", b"", timeout=5)
         assert b"Welcome to the fake agent" in snap.data  # the same terminal, still running
 
+        from agentrator_connector.terminals import code_version
+
+        ping = json.loads((await nc.request(control_subject("desk"), b'{"op":"ping"}', timeout=3)).data)
+        assert ping["version"] == code_version() and len(ping["version"]) == 12
         reply = json.loads((await nc.request(control_subject("desk"), b'{"op":"stop"}', timeout=3)).data)
         assert reply["agents"] == 1
         assert await asyncio.wait_for(service, 10) == 0

@@ -273,6 +273,26 @@ def _terminals(args: argparse.Namespace) -> int:
     from .terminals import control_subject, serve_terminals
 
     machine = args.machine or platform.node()
+    if args.status:
+        from .terminals import code_version, ping_service
+
+        async def status() -> int:
+            out = {"running": False, "agents": 0, "version": None, "current": code_version()}
+            try:
+                nc = await nats.connect(args.nats, connect_timeout=3, max_reconnect_attempts=0, error_cb=quiet_nats_error)
+            except Exception:
+                print(json.dumps(out))
+                return 0
+            try:
+                reply = await ping_service(nc, control_subject(make_agent_id(machine)))
+                if reply:
+                    out.update(running=True, agents=reply.get("agents", 0), version=reply.get("version"))
+            finally:
+                await nc.drain()
+            print(json.dumps(out))
+            return 0
+
+        return asyncio.run(status())
     if args.stop:
         async def stop_it() -> int:
             nc = await nats.connect(args.nats, connect_timeout=3, max_reconnect_attempts=0, error_cb=quiet_nats_error)
@@ -358,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("terminals", help="run agents' terminals as a long-lived service (used by the Desktop App)")
     t.add_argument("--machine", help="machine label shown in the hub (default: hostname)")
     t.add_argument("--stop", action="store_true", help="end the running service and every agent in it")
+    t.add_argument("--status", action="store_true", help="print JSON: running, agents, version, and this code's version")
     t.set_defaults(func=_terminals)
 
     d = sub.add_parser("detect", help="list installed providers and their projects and sessions")

@@ -53,3 +53,10 @@ Agents you start with **New agent** live in a small background service, not in t
 Quitting, restarting or updating the Desktop App leaves them running, and the app reconnects to
 them. To end them all, use the tray menu: **End all agents started here…**. (Before turning
 network/LAN mode on or off, end them first: the broker's secret changes.)
+
+## After an update
+
+Agents that were running keep the previous version of the terminal service. When you open the
+updated app it asks: **Restart now** (applies the update, ends those agents) or **Later** (keep
+them; the tray menu then shows "Apply update to agent terminals…"). With no agents running it
+updates quietly.
