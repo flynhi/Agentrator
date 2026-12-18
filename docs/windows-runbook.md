@@ -157,7 +157,7 @@ process's main window. Save screenshots to `.logs\` and send them to the owner.
 | Pause/resume | state changes within 3 s; nothing typed into the terminal |
 | Dispatch to Antigravity (Herdr) | working in 0.3 s, done in 19 s, task done |
 | Hand-off (`after_task`) | follower waits; originally released early on a permission prompt (fixed in f59eefb, not re-run since) |
-| Desktop App | installer builds; installs per-user with Desktop + Start menu shortcuts; starts NATS, hub, connector; hub healthy in 59-98 s |
+| Desktop App | installer builds; installs per-user with Desktop + Start menu shortcuts; starts NATS, hub, connector; hub healthy in 59-98 s when the dashboard rebuilds, 11-19 s otherwise (b81791f) |
 | Own terminals | "New agent" starts Claude Code in about 1 s; trust prompt shows "Needs you" within 7 s; live Terminal tab |
 | Restart survival | two agents kept running and came back with the same ids after the app was quit and reopened |
 | Terminal layouts | one at a time, tiles, side by side, stacked, free windows |
@@ -174,8 +174,11 @@ process's main window. Save screenshots to `.logs\` and send them to the owner.
   once. That is a network/proxy issue on the PC.
 - **Startup flash:** watcher duplicates of Antigravity sessions appear for about 5 s at
   startup, then are withdrawn.
-- **Outdated terminal service:** at ed73ec0 an update did not reach it. c9d826c adds
-  detection, which has not been tested on this PC yet.
+- **Outdated terminal service:** c9d826c adds detection, but only for services that
+  report a version. The service started at ed73ec0 reported none, so the app kept it and
+  the new service stepped aside. On 2026-12-18 it had no agents, so it was replaced by
+  hand. Since then the running service reports its version, so the next update is the
+  first real test of the automatic detection.
 - **Bundle size:** the dashboard JS bundle is about 612 KB (xterm.js); vite warns about it.
 
 ## Hand-off checklist for the next session on this PC
