@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { eventsSocketUrl, type Agent, type HubEvent, type ProjectSummary } from "./api";
 
-export type View = "agents" | "projects" | "fleet";
+export type View = "agents" | "terminals" | "projects" | "fleet";
 export type Connection = "connecting" | "live" | "offline" | "unauthorized";
 
 interface HubState {
@@ -14,6 +14,9 @@ interface HubState {
   selectedAgentId: string | null;
   view: View;
   notify: boolean;
+  /** "New agent" dialog, optionally preset to a machine and folder. */
+  newAgent: { machineId?: string; cwd?: string } | null;
+  openNewAgent: (preset?: { machineId?: string; cwd?: string } | null) => void;
   setView: (v: View) => void;
   select: (id: string | null) => void;
   setNotify: (on: boolean) => void;
@@ -29,6 +32,8 @@ export const useHub = create<HubState>((set) => ({
   selectedAgentId: null,
   view: "agents",
   notify: localStorage.getItem("agentrator.notify") === "1",
+  newAgent: null,
+  openNewAgent: (preset) => set({ newAgent: preset === null ? null : (preset ?? {}) }),
   setView: (view) => set({ view }),
   select: (selectedAgentId) => set({ selectedAgentId, view: "agents" }),
   setNotify: (notify) => {

@@ -56,3 +56,12 @@ None.
   generated secret (start.ps1 `.tools\lan-token.txt`, Desktop App settings). Phone link
   `/ui/#token=…` signs the Web App in; Desktop tray "Phone access…" shows a QR code.
   NATS errors log one line (no tracebacks) and broker secrets are redacted in logs.
+- 2026-12-18: Agentrator runs agents itself (Herdr optional). `connector run` starts a
+  TerminalHost: "New agent" in the dashboard (or `POST /machines/{id}/agents`) opens an
+  agent tool in a pseudo-terminal on that machine (ConPTY via pywinpty on Windows, pty
+  elsewhere). Its screen is read with pyte and herdr's detection rules (vendored in
+  `connector/.../detect/manifests`, Apache-2.0) to tell working / needs you / idle; a task
+  finishes when the agent settles back at its prompt. Dashboard: Terminal tab (xterm.js,
+  type and answer prompts), Terminals grid, Close button, "Start an agent here" in
+  Projects. `--no-terminals` turns it off. 40 tests. Not yet run on Windows (ConPTY path
+  untested here).

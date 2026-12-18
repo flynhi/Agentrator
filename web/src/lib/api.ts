@@ -18,7 +18,8 @@ export type CommandType =
   | "resume"
   | "restart"
   | "cancel"
-  | "join_team";
+  | "join_team"
+  | "close";
 
 export interface Agent {
   id: string;
@@ -109,6 +110,8 @@ export interface MachineSummary {
   received_at: number;
   providers: { id: string; name: string; installed: boolean; session_count: number }[];
   project_count: number;
+  /** Agent tools this machine can start in Agentrator's own terminals (null: not enabled). */
+  launchable?: { id: string; name: string }[] | null;
 }
 
 // Phone link from the Desktop App or start.ps1 -Lan: /ui/#token=SECRET signs in once,
@@ -211,6 +214,8 @@ export const hub = {
       method: "POST",
       body: JSON.stringify({ team, agent_ids: agentIds, instructions }),
     }),
+  launch: (machineId: string, body: { provider: string; cwd: string; cols?: number; rows?: number }) =>
+    api<{ ok: boolean; agent_id: string }>(`/machines/${machineId}/agents`, { method: "POST", body: JSON.stringify(body) }),
   forget: (agentId: string) => api<void>(`/agents/${agentId}`, { method: "DELETE" }),
 };
 
@@ -218,4 +223,15 @@ export function eventsSocketUrl(): string {
   const token = getToken();
   const base = HUB_URL.replace(/^http/, "ws");
   return `${base}/events${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+}
+
+export function terminalSocketUrl(agentId: string): string {
+  const token = getToken();
+  const base = HUB_URL.replace(/^http/, "ws");
+  return `${base}/agents/${agentId}/terminal${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+}
+
+/** The agent runs in one of Agentrator's own terminals (live view and typing available). */
+export function hasTerminal(agent: Agent): boolean {
+  return agent.metadata?.terminal === true;
 }

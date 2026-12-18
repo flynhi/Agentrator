@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, FolderKanban, LayoutDashboard, Users } from "lucide-react";
+import { Bell, BellOff, FolderKanban, LayoutDashboard, Plus, SquareTerminal, Users } from "lucide-react";
 
 import { HUB_URL } from "@/lib/api";
 import { IN_DESKTOP, connectHub, useHub, type View } from "@/lib/store";
@@ -12,9 +12,12 @@ import { Overview } from "@/views/Overview";
 import { ProjectsView } from "@/views/ProjectsView";
 import { FleetView } from "@/views/FleetView";
 import { SignIn } from "@/views/SignIn";
+import { TerminalsView } from "@/views/TerminalsView";
+import { NewAgentDialog } from "@/components/NewAgentDialog";
 
 const NAV: { id: View; label: string; icon: typeof Users }[] = [
   { id: "agents", label: "Agents", icon: LayoutDashboard },
+  { id: "terminals", label: "Terminals", icon: SquareTerminal },
   { id: "projects", label: "Projects", icon: FolderKanban },
   { id: "fleet", label: "Fleet", icon: Users },
 ];
@@ -49,9 +52,11 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return; // typing in a terminal
       if (e.key === "1") setView("agents");
-      if (e.key === "2") setView("projects");
-      if (e.key === "3") setView("fleet");
+      if (e.key === "2") setView("terminals");
+      if (e.key === "3") setView("projects");
+      if (e.key === "4") setView("fleet");
       if (e.key === "Escape") select(null);
     };
     window.addEventListener("keydown", onKey);
@@ -91,6 +96,14 @@ export default function App() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+          {connection === "live" && (
+            <button
+              onClick={() => useHub.getState().openNewAgent()}
+              className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-ui text-foreground hover:bg-muted"
+            >
+              <Plus className="size-3.5" /> New agent
+            </button>
+          )}
           {!IN_DESKTOP && <button onClick={toggleNotify} title={notify ? "Desktop alerts on" : "Desktop alerts off"} className="hover:text-foreground">
             {notify ? <Bell className="size-4" /> : <BellOff className="size-4" />}
           </button>}
@@ -121,9 +134,11 @@ export default function App() {
             {selected ? <AgentDetail agentId={selected} /> : <Overview />}
           </>
         )}
+        {connection !== "unauthorized" && !connecting && view === "terminals" && <TerminalsView />}
         {connection !== "unauthorized" && !connecting && view === "projects" && <ProjectsView />}
         {connection !== "unauthorized" && !connecting && view === "fleet" && <FleetView />}
       </main>
+      <NewAgentDialog />
     </div>
   );
 }

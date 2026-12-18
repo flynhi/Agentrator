@@ -49,7 +49,7 @@ async def test_start_agent_in_terminal_dispatch_and_watch(hub, tmp_path, fake_cl
         assert bad.status_code == 400 and "folder not found" in bad.json()["detail"]
         assert (await c.post("/machines/other/agents", json={"provider": "claude", "cwd": str(project)})).status_code == 503
 
-        r = await c.post("/machines/desk/agents", json={"provider": "claude", "cwd": str(project), "cols": 100, "rows": 30})
+        r = await c.post("/machines/desk/agents", json={"provider": "claude", "cwd": str(project), "cols": 100, "rows": 60})
         assert r.status_code == 201, r.text
         agent_id = r.json()["agent_id"]
 
@@ -122,3 +122,16 @@ async def test_terminal_socket_for_agent_without_terminal(hub):
 
 async def _true(v):
     return v
+
+
+def test_shrinking_keeps_what_the_agent_drew_at_the_top():
+    from agentrator_connector.terminals import TerminalSession
+
+    s = TerminalSession("desk-x", "claude", "/", cols=100, rows=40)
+    s.feed("\x1b[2J\x1b[HBash command: ls\r\n> \r\nDo you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\nEnter to confirm · Esc to cancel\r\n".encode())
+    s.resize(100, 30)
+    assert s.screen_text().startswith("Bash command: ls")
+    assert s.detect().state == "blocked"
+    s.feed(b"\r\n" * 40 + b"bottom")
+    s.resize(100, 20)
+    assert s.screen_text().endswith("bottom")

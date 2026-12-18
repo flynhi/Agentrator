@@ -1,0 +1,10 @@
+Agentrator connector
+Copyright 2026 the Agentrator authors. Licensed under the Apache License 2.0.
+
+Agent state detection rules in src/agentrator_connector/detect/manifests are copied
+from herdr (https://github.com/herdrdev/herdr, commit fc0f99a5), Apache License 2.0
+(src/agentrator_connector/detect/HERDR-LICENSE). The Python rule engine in
+detect/__init__.py is a port of herdr's manifest engine.
+
+Libraries: pyte (LGPL-3.0, used unmodified as a dependency), pywinpty (MIT),
+ptyprocess (ISC), regex (Apache-2.0).

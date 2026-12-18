@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Pause, Play, RotateCw, Send, Trash2 } from "lucide-react";
+import { Ban, Pause, Play, RotateCw, Send, Trash2, X } from "lucide-react";
 
-import { hub, type Agent, type CommandType, type HubEvent, type Task } from "@/lib/api";
+import { hasTerminal, hub, type Agent, type CommandType, type HubEvent, type Task } from "@/lib/api";
 import { useHub } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 import { Button } from "@/components/button";
@@ -11,11 +11,16 @@ import { AgentName, agentLabel, providerLabel } from "@/components/provider";
 import { Textarea } from "@/components/ui/textarea";
 import { CompactShortcutKeys } from "@/components/ui/kbd";
 import { Badge } from "@/components/ui/badge";
+import { LiveTerminal } from "@/components/LiveTerminal";
 
 export function AgentDetail({ agentId }: { agentId: string }) {
   const agent = useHub((s) => s.agents[agentId]);
-  const [tab, setTab] = useState<"tasks" | "activity" | "commands">("tasks");
-  if (!agent) return <Empty>That agent is gone.</Empty>;
+  type Tab = "terminal" | "tasks" | "activity" | "commands";
+  const [tab, setTab] = useState<Tab>("tasks");
+  const terminal = !!agent && hasTerminal(agent);
+  useEffect(() => setTab(terminal ? "terminal" : "tasks"), [agentId, terminal]);
+  if (!agent) return <Empty>Starting the agent, or it has gone…</Empty>;
+  const tabs: Tab[] = terminal ? ["terminal", "tasks", "activity", "commands"] : ["tasks", "activity", "commands"];
 
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col">
@@ -24,11 +29,17 @@ export function AgentDetail({ agentId }: { agentId: string }) {
         <div className="mx-5 mt-4 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3">
           <div className="text-xs font-semibold text-warning uppercase">Waiting for you</div>
           <div className="mt-1 font-mono text-xs break-words">{agent.state_message}</div>
-          <div className="mt-1 text-xs text-muted-foreground">Answer it in the agent's own window{agent.adapter === "herdr-app" ? " (Herdr App)" : ""}.</div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            {terminal ? (
+              <>Answer it in the <button className="underline" onClick={() => setTab("terminal")}>Terminal</button> tab.</>
+            ) : (
+              <>Answer it in the agent's own window{agent.adapter === "herdr-app" ? " (Herdr App)" : ""}.</>
+            )}
+          </div>
         </div>
       )}
       <div className="flex gap-1 border-b px-5 pt-3">
-        {(["tasks", "activity", "commands"] as const).map((t) => (
+        {tabs.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -41,7 +52,12 @@ export function AgentDetail({ agentId }: { agentId: string }) {
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      {tab === "terminal" && terminal && (
+        <div className="min-h-0 flex-1 px-3 py-3">
+          <LiveTerminal agentId={agentId} className="h-full" />
+        </div>
+      )}
+      <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", tab === "terminal" && "hidden")}>
         {tab === "tasks" && <TaskList agentId={agentId} />}
         {tab === "activity" && <Activity agentId={agentId} />}
         {tab === "commands" && <CommandList agentId={agentId} />}
@@ -95,6 +111,18 @@ function AgentHeader({ agent }: { agent: Agent }) {
         <Button variant="outline" size="sm" onClick={() => send.mutate({ type: "restart" })} disabled={!can("restart")} title={can("restart") ? "Restart" : "This agent can't be restarted remotely"}>
           <RotateCw /> Restart
         </Button>
+        {can("close") && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (window.confirm(`Close ${agentLabel(agent).title}? Its terminal and any unsaved work in it end.`)) send.mutate({ type: "close" });
+            }}
+            title="End this agent and close its terminal"
+          >
+            <X /> Close
+          </Button>
+        )}
         {agent.state === "offline" && (
           <Button variant="ghost" size="sm" onClick={() => forget.mutate()} title="Remove from the hub">
             <Trash2 />
@@ -280,7 +308,7 @@ function Composer({ agent }: { agent: Agent }) {
   if (!canDispatch && !canPrompt) {
     return (
       <footer className="border-t px-5 py-3 text-xs text-muted-foreground">
-        This agent reports status only ({agent.adapter}). Run it inside Herdr App to send it tasks.
+        This agent reports status only ({agent.adapter}). Start it with New agent (or in Herdr App) to send it tasks.
       </footer>
     );
   }

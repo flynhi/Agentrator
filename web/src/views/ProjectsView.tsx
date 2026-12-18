@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight, Plus, Search } from "lucide-react";
 
 import { hub, type InventoryProject } from "@/lib/api";
 import { useHub } from "@/lib/store";
@@ -121,6 +121,12 @@ function ProjectRow({ p, open, toggle }: { p: InventoryProject; open: boolean; t
               ))}
             </div>
           )}
+          <button
+            onClick={() => useHub.getState().openNewAgent({ machineId: p.machine_id, cwd: p.path })}
+            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs hover:bg-muted"
+          >
+            <Plus className="size-3" /> Start an agent here
+          </button>
           <ul className="space-y-0.5">
             {p.sessions.map((s) => (
               <li key={`${s.provider}:${s.id}`} className="flex items-center gap-2 text-xs">

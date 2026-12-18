@@ -11,6 +11,10 @@ A lightweight Agent Command & Dispatch Hub for AI agents that already run indepe
 
 Both apps use the same hub, so you can keep the Desktop App on your PC and use the Web App on your phone.
 
+## Starting agents (no Herdr needed)
+
+Click **New agent**, pick the tool (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Copilot, Kiro, …, whichever is installed on that PC) and the project folder. The connector on that PC opens the agent in its own terminal, and the dashboard shows it live in the **Terminal** tab: watch it, type into it, answer its permission questions. **Terminals** shows all of them side by side. Agentrator reads each screen to know whether the agent is working, needs you, or is done, so tasks you send are tracked to the end. Herdr / Herdr App still work as an optional source of agents. Turn this off with `agentrator-connector run --no-terminals`.
+
 ## Quick start on Windows (script)
 
 ```powershell

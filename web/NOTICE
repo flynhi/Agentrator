@@ -26,3 +26,7 @@ their owners and are used only to identify each tool.
 Codex, OpenCode, Antigravity, Kiro and Hermes (Nous Research) icons in
 src/assets/providers come from Devicon (https://devicon.dev, via devicons.io),
 released under the MIT License. They remain trademarks of their owners.
+
+xterm.js (@xterm/xterm, @xterm/addon-fit, https://github.com/xtermjs/xterm.js)
+Copyright (c) 2017-2019 The xterm.js authors. MIT License. Used as a library for the
+live Terminal tab.

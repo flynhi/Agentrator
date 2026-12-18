@@ -204,9 +204,24 @@ class TerminalSession:
             self.pty.write(text)
 
     def resize(self, cols: int, rows: int) -> None:
-        cols, rows = max(20, min(cols, 500)), max(5, min(rows, 200))
+        if cols < 20 or rows < 5:
+            return  # a hidden or collapsed viewer; shrinking would cut the agent's screen
+        cols, rows = min(cols, 500), min(rows, 200)
+        if (cols, rows) == (self.cols, self.rows):
+            return
         self.cols, self.rows = cols, rows
-        self.screen.resize(rows, cols)
+        scr = self.screen
+        if rows < scr.lines:
+            # Like a real terminal, keep the rows around the cursor: pyte would drop
+            # the top rows, cutting off agents that draw from the top of the screen.
+            trim = max(0, scr.cursor.y + 1 - rows)
+            kept = [scr.buffer[y] for y in range(trim, trim + rows)]
+            scr.buffer.clear()
+            for y, line in enumerate(kept):
+                scr.buffer[y] = line
+            scr.cursor.y -= trim
+            scr.lines = rows
+        scr.resize(rows, cols)
         if self.pty:
             self.pty.resize(cols, rows)
 
@@ -215,7 +230,8 @@ class TerminalSession:
             self.pty.kill()
 
     def screen_text(self) -> str:
-        return "\n".join(line.rstrip() for line in self.screen.display)
+        # Trailing blank rows would push the agent's prompt out of the "bottom lines" regions.
+        return "\n".join(line.rstrip() for line in self.screen.display).rstrip("\n")
 
     def detect(self):
         return detect(self.provider, self.screen_text(), self.title, self.osc_progress)
@@ -477,6 +493,7 @@ class TerminalHost:
             return  # the dispatch owns the state until it finishes
         message = _blocked_message(agent.session.screen_text()) if new_state == AgentState.BLOCKED else None
         if new_state != conn.state or (new_state == AgentState.BLOCKED and message != conn.state_message):
+            log.debug("%s: %s -> %s (screen rule %s)", agent.session.id, conn.state, new_state, d.rule)
             await conn.set_state(new_state, message)
 
 

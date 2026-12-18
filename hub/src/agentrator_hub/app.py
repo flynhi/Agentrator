@@ -346,6 +346,7 @@ def inventory_summary(inv: dict[str, Any]) -> dict[str, Any]:
         "scanned_at": inv.get("scanned_at"),
         "providers": [{k: p.get(k) for k in ("id", "name", "installed", "session_count")} for p in inv.get("providers", [])],
         "project_count": len(inv.get("projects", [])),
+        "launchable": inv.get("launchable"),  # None: this connector can't start agents
     }
 
 
