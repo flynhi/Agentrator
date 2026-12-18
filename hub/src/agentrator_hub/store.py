@@ -179,6 +179,15 @@ class Store:
         )
         return [self._agent(r) for r in rows]  # type: ignore[misc]
 
+    def quiet_status_only_agents(self, older_than: float, now: float | None = None) -> list[str]:
+        """Status-only agents (no heartbeat, e.g. session watchers) not heard from in a long time."""
+        now = now or time.time()
+        rows = self._q(
+            "SELECT id FROM agents WHERE state != 'offline' AND heartbeat_interval IS NULL AND last_seen < ?",
+            (now - older_than,),
+        )
+        return [r["id"] for r in rows]
+
     def closed_agents(self, older_than: float, now: float | None = None) -> list[str]:
         """Agents that left on purpose (deregistered) long enough ago, with nothing queued."""
         now = now or time.time()

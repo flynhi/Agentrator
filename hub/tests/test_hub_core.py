@@ -267,3 +267,28 @@ async def test_start_after_hands_work_to_another_agent(hub):
     assert r.status_code == 409
     await a.stop()
     await b.stop()
+
+
+async def test_quiet_status_only_agents_expire(hub):
+    import nats as _nats
+
+    from agentrator_connector.protocol import Envelope, EventType, events_subject
+
+    c = hub["client"]
+    h = hub["hub"]
+    h.settings.status_only_ttl = 0.5
+    h.settings.forget_closed_after = 0.3
+    nc = await _nats.connect(hub["nats_url"])
+    env = Envelope(type=EventType.REGISTERED, agent_id="desk-antigravity-x", payload={"name": "Antigravity: x", "state": "idle", "heartbeat_interval": None})
+    await nc.publish(events_subject("desk-antigravity-x"), env.encode())
+    await nc.drain()
+
+    async def seen():
+        return (await c.get("/agents/desk-antigravity-x")).status_code == 200
+
+    await eventually(seen)
+
+    async def gone():
+        return (await c.get("/agents/desk-antigravity-x")).status_code == 404
+
+    await eventually(gone)

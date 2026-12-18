@@ -56,6 +56,9 @@ class Settings:
     # Agents that left on purpose (a closed Herdr terminal) are removed after this
     # many seconds; 0 keeps them. Agents with queued commands are kept.
     forget_closed_after: float = field(default_factory=lambda: float(os.environ.get("AGENTRATOR_FORGET_CLOSED_AFTER", "600")))
+    # Status-only agents (session watchers send no heartbeat) quiet this long are
+    # treated as closed; the watcher re-reports a conversation when it becomes active.
+    status_only_ttl: float = field(default_factory=lambda: float(os.environ.get("AGENTRATOR_STATUS_ONLY_TTL", "7200")))
     sweep_interval: float = 1.0
     api_token: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_API_TOKEN") or None)
     ntfy_url: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_NTFY_URL") or None)
@@ -222,6 +225,16 @@ class Hub:
         self._fanout({"type": "agent_removed", "agent_id": agent_id})
 
     async def sweep(self) -> None:
+        if self.settings.status_only_ttl > 0:
+            for agent_id in self.store.quiet_status_only_agents(self.settings.status_only_ttl):
+                self.store.set_state(agent_id, AgentState.OFFLINE, "deregistered")
+                self._emit(
+                    Envelope(
+                        type=EventType.STATE_CHANGED,
+                        agent_id=agent_id,
+                        payload={"state": AgentState.OFFLINE, "message": "no recent activity", "source": "hub"},
+                    ).model_dump()
+                )
         if self.settings.forget_closed_after > 0:
             for agent_id in self.store.closed_agents(self.settings.forget_closed_after):
                 self.forget(agent_id)

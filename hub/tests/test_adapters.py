@@ -343,3 +343,69 @@ async def test_connector_resends_inventory_when_hub_asks(hub, tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+async def test_permission_prompt_is_not_done_and_error_fails(hub, tmp_path, monkeypatch):
+    """Regression (2026-12-18, real PC): Antigravity asking permission bumped its turn
+    and the task counted as done, releasing a hand-off too early."""
+    c = hub["client"]
+    state_file = tmp_path / "hc.json"
+    agy = {"address": "t15", "agent": "C:\\agy.exe", "cwd": "C:\\work\\site", "state": "live", "turn": 1,
+           "name": None, "status": {"state": "done", "app": "antigravity", "msg": None, "kind": None},
+           "foreground": {"name": "pwsh.exe"}}
+    state_file.write_text(json.dumps({"terminals": [agy]}))
+    monkeypatch.setenv("FAKE_HC_STATE", str(state_file))
+    bridge = HerdrBridge(HcBackend(wrap(tmp_path, "hc", FAKE_HC)), nats_url=hub["nats_url"], machine="desk",
+                         poll_interval=0.1, use_events=False, heartbeat_interval=0.5)
+    run = asyncio.create_task(bridge.run())
+
+    def set_status(state, msg=None, turn=None):
+        st = json.loads(state_file.read_text())
+        t = st["terminals"][0]
+        t["status"] = {"state": state, "app": "antigravity", "msg": msg, "kind": None}
+        if turn is not None:
+            t["turn"] = turn
+        state_file.write_text(json.dumps(st))
+
+    async def task_status(tid):
+        return (await c.get(f"/tasks/{tid}")).json()["status"]
+
+    try:
+        async def registered():
+            return (await c.get("/agents/desk-t15")).status_code == 200
+
+        await eventually(registered)
+        a = (await c.post("/agents/desk-t15/commands", json={"type": "dispatch", "payload": {"instructions": "list folders"}})).json()
+        a_id = a["payload"]["task_id"]
+        b = (await c.post("/agents/desk-t15/commands", json={"type": "dispatch", "payload": {"instructions": "next", "after_task": a_id}})).json()
+        await eventually(lambda: _eq(task_status(a_id), "running"))
+        set_status("working")
+        await asyncio.sleep(0.4)
+        set_status("blocked", "Approve Bash: Get-ChildItem", turn=2)  # turn bumps with the prompt
+
+        async def blocked():
+            return (await c.get("/agents/desk-t15")).json()["state"] == "blocked"
+
+        await eventually(blocked)
+        await asyncio.sleep(0.5)
+        assert await task_status(a_id) == "running"
+        assert await task_status(b["payload"]["task_id"]) == "waiting"
+
+        set_status("working")
+        await asyncio.sleep(0.3)
+        set_status("done", turn=3)
+        await eventually(lambda: _eq(task_status(a_id), "done"))
+
+        # The released follow-up runs; an error fails it instead of finishing it.
+        await eventually(lambda: _eq(task_status(b["payload"]["task_id"]), "running"))
+        set_status("working")
+        await asyncio.sleep(0.3)
+        set_status("error", "API Error: Connection refused")
+        await eventually(lambda: _eq(task_status(b["payload"]["task_id"]), "failed"))
+    finally:
+        bridge.stop()
+        await run
+
+
+async def _eq(coro, value):
+    return (await coro) == value

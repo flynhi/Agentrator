@@ -309,6 +309,7 @@ class _Tracked:
     agent: HerdrAgent
     waiters: list[asyncio.Future] = field(default_factory=list)
     seen_working: bool = False
+    turn_advanced: bool = False
 
 
 class HerdrBridge:
@@ -439,15 +440,27 @@ class HerdrBridge:
         tracked.agent = agent
         if agent.status == "working":
             tracked.seen_working = True
-        finished = (agent.completion is not None and prev.completion is not None and agent.completion > prev.completion) or (
-            tracked.seen_working and agent.status in ("idle", "done")
-        )
-        if finished:
+        if agent.completion is not None and prev.completion is not None and agent.completion > prev.completion:
+            tracked.turn_advanced = True
+        # A task is finished only when the agent is back at rest. "blocked" (a
+        # permission prompt) is not finished, even if the app bumped its turn
+        # counter; agents that report no status at all finish on the turn alone.
+        at_rest = agent.status in ("idle", "done") or (agent.status in ("unknown", None, "") and tracked.turn_advanced)
+        finished = at_rest and (tracked.turn_advanced or tracked.seen_working)
+        failed = agent.status == "error" and (tracked.turn_advanced or tracked.seen_working or bool(tracked.waiters))
+        if (finished or failed) and tracked.waiters:
             tracked.seen_working = False
+            tracked.turn_advanced = False
             for fut in tracked.waiters:
                 if not fut.done():
-                    fut.set_result(agent.status)
+                    if failed:
+                        fut.set_exception(RuntimeError(agent.metadata.get("status_message") or "the agent reported an error"))
+                    else:
+                        fut.set_result(agent.status)
             tracked.waiters = [f for f in tracked.waiters if not f.done()]
+        elif finished:
+            tracked.seen_working = False
+            tracked.turn_advanced = False
         new_state = _STATE_MAP.get(agent.status, AgentState.UNKNOWN)
         if conn.paused and new_state in (AgentState.IDLE, AgentState.DONE, AgentState.UNKNOWN):
             new_state = AgentState.PAUSED
@@ -467,6 +480,7 @@ class HerdrBridge:
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         tracked.waiters.append(fut)
         tracked.seen_working = False
+        tracked.turn_advanced = False
         await self.backend.send(tracked.agent.target, text)
         status = await asyncio.wait_for(fut, self.task_timeout)
         return {"herdr_status": status}

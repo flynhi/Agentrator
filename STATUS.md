@@ -48,3 +48,7 @@ None.
   (`desktop/`, Electron): runs NATS + hub + connector, tray, native alerts, settings
   (local or remote hub), Windows installer via `.github/workflows/desktop.yml`.
   Tested here under Xvfb; not yet run on Windows.
+- 2026-12-18: Real hand-off test on the PC found that a permission prompt counted as
+  "done" (Antigravity bumps its turn when it asks). Fixed: a dispatched task finishes
+  only when the agent is back at idle/done; Herdr "error" fails the task (follow-ups
+  are skipped). Quiet status-only agents (watchers) expire after 2 h. 35 tests.
