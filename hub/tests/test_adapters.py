@@ -40,9 +40,7 @@ async def test_herdr_bridge_registers_dispatches_and_tracks_state(hub, tmp_path,
     ]
     state_file.write_text(json.dumps({"agents": agents}))
     monkeypatch.setenv("FAKE_HERDR_STATE", str(state_file))
-    wrapper = tmp_path / "herdr"
-    wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {FAKE} \"$@\"\n")
-    wrapper.chmod(0o755)
+    wrapper = wrap(tmp_path, "herdr", FAKE)
 
     bridge = HerdrBridge(HerdrTuiBackend(str(wrapper)), nats_url=hub["nats_url"], machine="laptop", poll_interval=0.1, heartbeat_interval=0.5)
     run = asyncio.create_task(bridge.run())
