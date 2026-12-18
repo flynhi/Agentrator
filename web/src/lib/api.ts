@@ -42,7 +42,9 @@ export interface Task {
   agent_id: string;
   command_id: string;
   instructions: string | null;
-  status: "queued" | "running" | "done" | "failed" | "rejected";
+  status: "queued" | "waiting" | "running" | "done" | "failed" | "rejected" | "skipped";
+  /** Set when this task was held until another task finished. */
+  after_task?: string | null;
   progress: { message?: string; percent?: number | null } | null;
   result: unknown;
   created_at: number;
@@ -54,7 +56,7 @@ export interface Command {
   agent_id: string;
   type: CommandType;
   payload: Record<string, unknown>;
-  status: "queued" | "sent" | "accepted" | "rejected" | "done" | "failed";
+  status: "queued" | "waiting" | "sent" | "accepted" | "rejected" | "done" | "failed" | "skipped";
   detail: unknown;
   created_at: number;
   updated_at: number;

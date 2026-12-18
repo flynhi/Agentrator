@@ -206,3 +206,64 @@ async def test_closed_agents_are_forgotten_unless_work_is_queued(hub):
         return [a["id"] for a in (await c.get("/agents")).json()] == ["keep-me"]
 
     await eventually(forgotten)
+
+
+async def test_start_after_hands_work_to_another_agent(hub):
+    """B's task waits for A's; it starts when A finishes, and is skipped if A fails."""
+    c = hub["client"]
+    log: list = []
+    release = asyncio.Event()
+    a = AgentConnector("agent-a", project="p", nats_url=hub["nats_url"], heartbeat_interval=0.2)
+    b = make_agent(hub["nats_url"], "agent-b", "p", log)
+
+    @a.on(CommandType.DISPATCH)
+    async def slow(ctx):
+        await release.wait()
+        if ctx.payload["instructions"] == "break":
+            raise RuntimeError("broke")
+        return {"ok": True}
+
+    await a.start()
+    await b.start()
+
+    async def both():
+        return len((await c.get("/agents")).json()) == 2
+
+    await eventually(both)
+    first = (await c.post("/agents/agent-a/commands", json={"type": "dispatch", "payload": {"instructions": "build"}})).json()
+    a_task = first["payload"]["task_id"]
+    nxt = (await c.post("/agents/agent-b/commands", json={"type": "dispatch", "payload": {"instructions": "review the build", "after_task": a_task}})).json()
+    assert nxt["status"] == "waiting"
+    b_task = nxt["payload"]["task_id"]
+    assert (await c.get(f"/tasks/{b_task}")).json()["status"] == "waiting"
+    await asyncio.sleep(0.3)
+    assert log == []  # B has not been told anything yet
+
+    release.set()
+
+    async def b_done():
+        return (await c.get(f"/tasks/{b_task}")).json()["status"] == "done"
+
+    await eventually(b_done)
+    assert log == [("agent-b", "review the build")]
+
+    # A follow-up of a task that fails is skipped, and so is its own follow-up.
+    release.clear()
+    broken = (await c.post("/agents/agent-a/commands", json={"type": "dispatch", "payload": {"instructions": "break"}})).json()
+    f1 = (await c.post("/agents/agent-b/commands", json={"type": "dispatch", "payload": {"instructions": "x", "after_task": broken["payload"]["task_id"]}})).json()
+    f2 = (await c.post("/agents/agent-a/commands", json={"type": "dispatch", "payload": {"instructions": "y", "after_task": f1["payload"]["task_id"]}})).json()
+    release.set()
+
+    async def skipped():
+        s1 = (await c.get(f"/tasks/{f1['payload']['task_id']}")).json()["status"]
+        s2 = (await c.get(f"/tasks/{f2['payload']['task_id']}")).json()["status"]
+        return s1 == s2 == "skipped"
+
+    await eventually(skipped)
+    assert len(log) == 1
+    r = await c.post("/agents/agent-b/commands", json={"type": "dispatch", "payload": {"instructions": "z", "after_task": "nope"}})
+    assert r.status_code == 404
+    r = await c.post("/agents/agent-b/commands", json={"type": "dispatch", "payload": {"instructions": "z", "after_task": broken["payload"]["task_id"]}})
+    assert r.status_code == 409
+    await a.stop()
+    await b.stop()

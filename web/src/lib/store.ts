@@ -106,6 +106,7 @@ export function connectHub(queryClient: QueryClient): () => void {
       } else if (msg.type === "command") {
         queryClient.invalidateQueries({ queryKey: ["commands", msg.command.agent_id] });
         queryClient.invalidateQueries({ queryKey: ["tasks", msg.command.agent_id] });
+        queryClient.invalidateQueries({ queryKey: ["all-tasks"] });
       } else if (msg.type === "agent_removed") {
         const { agents, selectedAgentId } = useHub.getState();
         const next = { ...agents };

@@ -66,6 +66,10 @@ class Settings:
     )
 
 
+class TaskNotFound(LookupError):
+    pass
+
+
 class Hub:
     """Orchestration core. Owns no agent work; only commands and state."""
 
@@ -175,8 +179,9 @@ class Hub:
             if cmd:
                 self.store.set_command_status(env.command_id, status, p.get("detail"))
                 task_id = cmd["payload"].get("task_id")
-                if status == AckStatus.REJECTED and task_id:
+                if status == AckStatus.REJECTED and task_id and p.get("detail") != "agent is paused":
                     self.store.update_task(task_id, status="rejected", result={"error": p.get("detail")})
+                    await self._release_followers(task_id, ok=False)
                 if status == AckStatus.REJECTED and p.get("detail") == "agent is paused" and cmd["type"] in WORK_COMMANDS:
                     # Raced with a pause: hold the command until resume.
                     self.store.set_command_status(env.command_id, "queued")
@@ -191,9 +196,11 @@ class Hub:
         elif t == EventType.TASK_DONE:
             self._ensure_task(aid, p["task_id"], env.command_id)
             self.store.update_task(p["task_id"], status="done", result=p.get("result") if p.get("result") is not None else {})
+            await self._release_followers(p["task_id"], ok=True)
         elif t == EventType.TASK_FAILED:
             self._ensure_task(aid, p["task_id"], env.command_id)
             self.store.update_task(p["task_id"], status="failed", result={"error": p.get("error")})
+            await self._release_followers(p["task_id"], ok=False)
         self.store.touch(aid)
         self._emit(env.model_dump())
 
@@ -248,15 +255,29 @@ class Hub:
         type_ = str(CommandType(type_))
         payload = dict(payload)
         cmd_id = uuid.uuid4().hex
+        after = payload.get("after_task") if type_ == CommandType.DISPATCH else None
+        prev = None
+        if after:
+            prev = self.store.get_task(after)
+            if prev is None:
+                raise TaskNotFound(after)
+            if prev["status"] in ("failed", "rejected", "cancelled", "skipped"):
+                raise ValueError(f"task {after} already {prev['status']}")
         if type_ == CommandType.DISPATCH:
             payload.setdefault("task_id", uuid.uuid4().hex)
-            self.store.add_task(payload["task_id"], agent_id, cmd_id, payload.get("instructions") or payload.get("text"))
+            self.store.add_task(payload["task_id"], agent_id, cmd_id, payload.get("instructions") or payload.get("text"), after)
         if type_ == CommandType.PAUSE:
             self.store.set_paused(agent_id, True)
         elif type_ == CommandType.RESUME:
             self.store.set_paused(agent_id, False)
         agent = self.store.get_agent(agent_id)
         assert agent is not None
+        if after and prev is not None and prev["status"] != "done":
+                # Hold it until the earlier task finishes (see _release_followers).
+                self.store.update_task(payload["task_id"], status="waiting")
+                cmd = self.store.add_command(cmd_id, agent_id, type_, payload, "waiting")
+                self._fanout({"type": "command", "command": cmd})
+                return cmd
         deliver = self._deliverable(agent, type_)
         cmd = self.store.add_command(cmd_id, agent_id, type_, payload, "sent" if deliver else "queued")
         if deliver:
@@ -265,6 +286,22 @@ class Hub:
         if type_ == CommandType.RESUME:
             await self.flush_queue(agent_id)
         return cmd
+
+    async def _release_followers(self, task_id: str, *, ok: bool) -> None:
+        """Start (or skip) dispatches that were waiting for ``task_id``."""
+        for cmd in self.store.commands_waiting_on(task_id):
+            follower = cmd["payload"].get("task_id")
+            if ok:
+                self.store.set_command_status(cmd["id"], "queued")
+                if follower:
+                    self.store.update_task(follower, status="queued")
+                await self.flush_queue(cmd["agent_id"])
+            else:
+                self.store.set_command_status(cmd["id"], "skipped", "earlier task did not finish")
+                if follower:
+                    self.store.update_task(follower, status="skipped", result={"error": "earlier task did not finish"})
+                    await self._release_followers(follower, ok=False)
+            self._fanout({"type": "command", "command": self.store.get_command(cmd["id"])})
 
     async def flush_queue(self, agent_id: str) -> None:
         agent = self.store.get_agent(agent_id)
@@ -393,7 +430,12 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
     @app.post("/agents/{agent_id}/commands", dependencies=[Depends(auth)], status_code=202)
     async def post_command(agent_id: str, body: CommandIn) -> dict:
         agent_or_404(agent_id)
-        return await hub.send_command(agent_id, body.type, body.payload)
+        try:
+            return await hub.send_command(agent_id, body.type, body.payload)
+        except TaskNotFound as exc:
+            raise HTTPException(404, f"no task {exc}") from None
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.post("/broadcast/commands", dependencies=[Depends(auth)], status_code=202)
     async def broadcast(body: BroadcastIn) -> list[dict]:

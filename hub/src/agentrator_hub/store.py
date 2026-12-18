@@ -78,6 +78,9 @@ class Store:
             if path != ":memory:":
                 self._db.execute("PRAGMA journal_mode=WAL")
             self._db.executescript(SCHEMA)
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(tasks)")}
+            if "after_task" not in cols:  # added 2026-12-18; older databases lack it
+                self._db.execute("ALTER TABLE tasks ADD COLUMN after_task TEXT")
 
     def close(self) -> None:
         self._db.close()
@@ -182,7 +185,7 @@ class Store:
         rows = self._q(
             """SELECT id FROM agents a WHERE state = 'offline' AND state_message = 'deregistered'
                AND state_changed_at < ? AND NOT EXISTS (
-                   SELECT 1 FROM commands c WHERE c.agent_id = a.id AND c.status = 'queued')""",
+                   SELECT 1 FROM commands c WHERE c.agent_id = a.id AND c.status IN ('queued', 'waiting'))""",
             (now - older_than,),
         )
         return [r["id"] for r in rows]
@@ -236,6 +239,14 @@ class Store:
         )
         return [self._cmd(r) for r in rows]
 
+    def commands_waiting_on(self, task_id: str) -> list[dict]:
+        """Dispatches held until ``task_id`` finishes (payload.after_task)."""
+        rows = self._q(
+            "SELECT * FROM commands WHERE status='waiting' AND json_extract(payload, '$.after_task')=? ORDER BY created_at",
+            (task_id,),
+        )
+        return [self._cmd(r) for r in rows]
+
     def list_commands(self, agent_id: str, limit: int = 100) -> list[dict]:
         rows = self._q(
             "SELECT * FROM commands WHERE agent_id=? ORDER BY created_at DESC LIMIT ?", (agent_id, limit)
@@ -250,11 +261,12 @@ class Store:
             d[k] = json.loads(d[k]) if d[k] else None
         return d
 
-    def add_task(self, task_id: str, agent_id: str, command_id: str, instructions: str | None) -> dict:
+    def add_task(self, task_id: str, agent_id: str, command_id: str, instructions: str | None, after_task: str | None = None) -> dict:
         now = time.time()
         self._x(
-            "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?)",
-            (task_id, agent_id, command_id, instructions, "queued", None, None, now, now),
+            """INSERT INTO tasks (id, agent_id, command_id, instructions, status, progress, result, created_at, updated_at, after_task)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (task_id, agent_id, command_id, instructions, "queued", None, None, now, now, after_task),
         )
         return self.get_task(task_id)  # type: ignore[return-value]
 

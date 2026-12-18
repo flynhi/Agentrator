@@ -39,3 +39,7 @@ None.
   task from the hub API; working in 0.3 s, done in 19 s, task marked done. Fixed after:
   frozen "Sign in required" in agent metadata; task text sent as `text` now stored.
   Note: Antigravity defaults to Auto mode (may run commands without asking).
+- 2026-12-18: Stage 4 "start after": a dispatch with `after_task` waits (task status
+  `waiting`) until that task is done, then is sent; if it fails, followers are
+  `skipped`. Dashboard composer has a "Start after" picker; tasks show what they
+  wait on. Closed agents are removed after 10 min. Provider icons in the UI. 33 tests.

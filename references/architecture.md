@@ -47,3 +47,10 @@ Agents are grouped by **project** (folder name) and **machine**, so several agen
 | 2026-12-17 | ntfy for push notifications | Self-hostable, phone apps exist, simple HTTP publish. |
 | 2026-12-17 | No AGPL code copied (e.g. adhdev) | Keeps Agentrator's license choice open. |
 | 2026-12-17 | Providers are auto-detected by the connector (`agentrator-connector run`) | Owner wants the easiest setup: scan PATH and known data folders, read session files for Claude Code, Codex, OpenCode, Gemini CLI, and publish one combined project list per machine. |
+
+## Hand-offs ("start after")
+`POST /agents/{id}/commands` with `{"type":"dispatch","payload":{"instructions":"...","after_task":"<task id>"}}`
+holds the task (`waiting`) until that task is `done`, then delivers it like any
+dispatch (still queued if the agent is paused or offline). If the earlier task
+fails or is rejected, the follower and its own followers become `skipped`.
+Unknown `after_task` → 404; an already failed one → 409.

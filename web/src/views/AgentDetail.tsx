@@ -118,6 +118,8 @@ function Meta({ k, v, mono }: { k: string; v: string | null | undefined; mono?: 
 
 const TASK_STYLE: Record<Task["status"], string> = {
   queued: "bg-muted text-muted-foreground",
+  waiting: "bg-warning/15 text-warning",
+  skipped: "bg-muted text-muted-foreground line-through",
   running: "bg-info/15 text-info",
   done: "bg-success/15 text-success",
   failed: "bg-destructive/15 text-destructive",
@@ -126,6 +128,9 @@ const TASK_STYLE: Record<Task["status"], string> = {
 
 function TaskList({ agentId }: { agentId: string }) {
   const { data, isLoading } = useQuery({ queryKey: ["tasks", agentId], queryFn: () => hub.tasks(agentId) });
+  const all = useQuery({ queryKey: ["all-tasks"], queryFn: hub.allTasks });
+  const agents = useHub((s) => s.agents);
+  const byId = new Map((all.data ?? []).map((t) => [t.id, t]));
   if (isLoading) return <Empty>Loading tasks…</Empty>;
   if (!data?.length) return <Empty>No tasks yet. Send one below.</Empty>;
   return (
@@ -138,6 +143,9 @@ function TaskList({ agentId }: { agentId: string }) {
               {t.status}
             </Badge>
           </div>
+          {t.after_task && (
+            <AfterNote prev={byId.get(t.after_task)} agents={agents} status={t.status} />
+          )}
           {t.progress?.message && t.status === "running" && (
             <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
               {typeof t.progress.percent === "number" && (
@@ -148,7 +156,7 @@ function TaskList({ agentId }: { agentId: string }) {
               {t.progress.message}
             </div>
           )}
-          {(t.status === "failed" || t.status === "rejected") && t.result != null && (
+          {(t.status === "failed" || t.status === "rejected" || t.status === "skipped") && t.result != null && (
             <p className="mt-2 text-xs text-destructive">{String((t.result as { error?: string }).error ?? JSON.stringify(t.result))}</p>
           )}
           <div className="mt-1.5 text-10 text-muted-foreground">
@@ -229,17 +237,38 @@ function CommandList({ agentId }: { agentId: string }) {
   );
 }
 
+function AfterNote({ prev, agents, status }: { prev: Task | undefined; agents: Record<string, Agent>; status: Task["status"] }) {
+  const owner = prev ? agents[prev.agent_id] : undefined;
+  const verb = status === "waiting" ? "Starts when" : "Started after";
+  return (
+    <div className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="shrink-0">{verb}</span>
+      {owner ? <AgentName agent={owner} size={12} className="shrink-0 text-foreground" /> : <span>another agent</span>}
+      <span className="shrink-0">{status === "waiting" ? "finishes:" : "finished:"}</span>
+      <span className="truncate">{prev?.instructions ?? "its task"}</span>
+    </div>
+  );
+}
+
+const ACTIVE: Task["status"][] = ["queued", "waiting", "running"];
+
 function Composer({ agent }: { agent: Agent }) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"dispatch" | "prompt">("dispatch");
+  const [after, setAfter] = useState("");
+  const agents = useHub((s) => s.agents);
+  const all = useQuery({ queryKey: ["all-tasks"], queryFn: hub.allTasks });
+  const active = (all.data ?? []).filter((t) => ACTIVE.includes(t.status) && agents[t.agent_id]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const canDispatch = agent.capabilities.includes("dispatch");
   const canPrompt = agent.capabilities.includes("prompt");
   const send = useMutation({
-    mutationFn: () => hub.send(agent.id, mode, mode === "dispatch" ? { instructions: text } : { text }),
+    mutationFn: () =>
+      hub.send(agent.id, mode, mode === "dispatch" ? { instructions: text, ...(after ? { after_task: after } : {}) } : { text }),
     onSuccess: () => {
       setText("");
+      setAfter("");
       qc.invalidateQueries({ queryKey: ["tasks", agent.id] });
     },
   });
@@ -289,6 +318,25 @@ function Composer({ agent }: { agent: Agent }) {
               </button>
             ))}
           </div>
+          {mode === "dispatch" && active.length > 0 && (
+            <label className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              Start
+              <select
+                value={after}
+                onChange={(e) => setAfter(e.target.value)}
+                className="max-w-64 truncate rounded-md border bg-background px-1.5 py-0.5 text-foreground"
+                title="Hold this task until another agent's task finishes"
+              >
+                <option value="">now</option>
+                {active.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    after {agentLabel(agents[t.agent_id]).title}
+                    {agentLabel(agents[t.agent_id]).tag ? ` ${agentLabel(agents[t.agent_id]).tag}` : ""}: {(t.instructions ?? "task").slice(0, 40)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {agent.paused && <span className="text-xs text-muted-foreground">Paused: it will be queued until you resume.</span>}
           {agent.state === "offline" && <span className="text-xs text-muted-foreground">Offline: it will be queued until the agent is back.</span>}
           {send.error && <span className="text-xs text-destructive">{send.error.message}</span>}
