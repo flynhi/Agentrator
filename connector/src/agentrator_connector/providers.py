@@ -453,16 +453,21 @@ def detect(
     return providers, sessions
 
 
-# Folders that tools create for their own background sessions, not user projects
-# (e.g. claude-mem's observer sessions). Extend with AGENTRATOR_IGNORE_PATHS
-# (comma-separated path fragments).
-IGNORED_PATH_PARTS = (".claude-mem", "observer-sessions")
+# Folders that tools create for their own sessions, not user projects: tool
+# home folders (~/.claude, ~/.t3, ...), claude-mem observer sessions, and
+# scratch workspaces. Extend with AGENTRATOR_IGNORE_PATHS (comma-separated
+# folder names or path fragments).
+IGNORED_SEGMENTS = {".claude", ".claude-mem", ".codex", ".gemini", ".t3", ".kiro", ".copilot", "observer-sessions", "scratch-workspaces"}
+IGNORED_PREFIXES = ("scratch-",)
 
 
 def _ignored(path: str) -> bool:
-    parts = IGNORED_PATH_PARTS + tuple(p for p in os.environ.get("AGENTRATOR_IGNORE_PATHS", "").split(",") if p)
+    extra = [p.strip().lower() for p in os.environ.get("AGENTRATOR_IGNORE_PATHS", "").split(",") if p.strip()]
     low = path.replace("\\", "/").lower()
-    return any(part.lower() in low for part in parts)
+    segments = [seg for seg in low.split("/") if seg]
+    if any(seg in IGNORED_SEGMENTS or seg.startswith(IGNORED_PREFIXES) for seg in segments):
+        return True
+    return any(e in low for e in extra)
 
 
 def _tidy_path(p: str) -> str:

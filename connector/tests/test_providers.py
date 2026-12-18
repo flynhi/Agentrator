@@ -165,3 +165,13 @@ def test_tool_internal_folders_are_ignored_and_casing_tidied():
     ]
     projects, _ = combine(sessions)
     assert [(p.path, p.name, p.session_count) for p in projects] == [("C:\\Users\\me\\Shop", "Shop", 2)]
+
+
+def test_scratch_and_tool_home_folders_are_ignored():
+    from agentrator_connector.providers import _ignored
+
+    assert _ignored("C:\\Users\\me\\AppData\\Local\\Claude-Data\\x\\scratch-workspaces\\scratch-2026-12-17-1a935a")
+    assert _ignored("C:\\Users\\me\\.t3\\scratch\\abc")
+    assert _ignored("C:\\Users\\me\\.claude")
+    assert not _ignored("C:\\Projects\\claude-omni-route")
+    assert not _ignored("C:\\Projects\\CraftAnything\\InteriorStudio")

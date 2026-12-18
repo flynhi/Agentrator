@@ -10,3 +10,4 @@ dist/
 .tools/
 .logs/
 agentrator.db*
+*.tsbuildinfo
