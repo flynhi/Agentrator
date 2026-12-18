@@ -177,3 +177,32 @@ async def test_websocket_streams_snapshot_and_events(hub):
             assert msg["agent"]["id"] == "agent-ws"
         finally:
             await a.stop()
+
+
+async def test_closed_agents_are_forgotten_unless_work_is_queued(hub):
+    """A closed terminal (deregistered) disappears after a while; queued work keeps it."""
+    c = hub["client"]
+    hub["hub"].settings.forget_closed_after = 0.5
+    keep = AgentConnector("keep-me", project="p", nats_url=hub["nats_url"], heartbeat_interval=0.2)
+    gone = AgentConnector("closed", project="p", nats_url=hub["nats_url"], heartbeat_interval=0.2)
+    await keep.start()
+    await gone.start()
+
+    async def both():
+        return {a["id"] for a in (await c.get("/agents")).json()} >= {"keep-me", "closed"}
+
+    await eventually(both)
+    await keep.stop()
+    await gone.stop()
+
+    async def offline():
+        return all(a["state"] == "offline" for a in (await c.get("/agents")).json())
+
+    await eventually(offline)
+    r = await c.post("/agents/keep-me/commands", json={"type": "dispatch", "payload": {"instructions": "later"}})
+    assert r.json()["status"] == "queued"
+
+    async def forgotten():
+        return [a["id"] for a in (await c.get("/agents")).json()] == ["keep-me"]
+
+    await eventually(forgotten)

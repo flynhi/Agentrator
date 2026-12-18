@@ -53,6 +53,9 @@ class Settings:
     nats_url: str = field(default_factory=lambda: os.environ.get("AGENTRATOR_NATS_URL", "nats://127.0.0.1:4222"))
     db_path: str = field(default_factory=lambda: os.environ.get("AGENTRATOR_DB", "agentrator.db"))
     offline_after: float = field(default_factory=lambda: float(os.environ.get("AGENTRATOR_OFFLINE_AFTER", "15")))
+    # Agents that left on purpose (a closed Herdr terminal) are removed after this
+    # many seconds; 0 keeps them. Agents with queued commands are kept.
+    forget_closed_after: float = field(default_factory=lambda: float(os.environ.get("AGENTRATOR_FORGET_CLOSED_AFTER", "600")))
     sweep_interval: float = 1.0
     api_token: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_API_TOKEN") or None)
     ntfy_url: str | None = field(default_factory=lambda: os.environ.get("AGENTRATOR_NTFY_URL") or None)
@@ -207,7 +210,14 @@ class Hub:
             except Exception:
                 log.exception("sweep failed")
 
+    def forget(self, agent_id: str) -> None:
+        self.store.delete_agent(agent_id)
+        self._fanout({"type": "agent_removed", "agent_id": agent_id})
+
     async def sweep(self) -> None:
+        if self.settings.forget_closed_after > 0:
+            for agent_id in self.store.closed_agents(self.settings.forget_closed_after):
+                self.forget(agent_id)
         for agent in self.store.stale_agents(self.settings.offline_after):
             self.store.set_state(agent["id"], AgentState.OFFLINE, "missed heartbeats")
             self._emit(
@@ -363,7 +373,7 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
     @app.delete("/agents/{agent_id}", dependencies=[Depends(auth)], status_code=204)
     async def forget_agent(agent_id: str) -> None:
         agent_or_404(agent_id)
-        hub.store.delete_agent(agent_id)
+        hub.forget(agent_id)
 
     @app.get("/agents/{agent_id}/tasks", dependencies=[Depends(auth)])
     async def agent_tasks(agent_id: str, limit: int = Query(100, le=1000)) -> list[dict]:

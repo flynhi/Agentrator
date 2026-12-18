@@ -7,6 +7,7 @@ Run: `AGENTRATOR_NATS_URL=nats://127.0.0.1:4222 agentrator-hub --port 8787` (Ope
 | `AGENTRATOR_NATS_URL` | `nats://127.0.0.1:4222` | Broker |
 | `AGENTRATOR_DB` | `agentrator.db` | SQLite file |
 | `AGENTRATOR_OFFLINE_AFTER` | `15` | Seconds without heartbeat before `offline` |
+| `AGENTRATOR_FORGET_CLOSED_AFTER` | `600` | Seconds before an agent that left on purpose (closed terminal) is removed; `0` keeps them. Agents with queued commands stay. |
 | `AGENTRATOR_API_TOKEN` | unset | If set, require `Authorization: Bearer <token>` (WebSocket: `?token=`) |
 | `AGENTRATOR_NTFY_URL` | unset | ntfy topic URL for push when an agent is done, blocked or errors |
 | `AGENTRATOR_NTFY_TOKEN` | unset | ntfy access token |

@@ -41,7 +41,8 @@ type WireMessage =
   | { type: "snapshot"; agents: Agent[]; projects: ProjectSummary[]; recent?: HubEvent[] }
   | { type: "event"; seq: number; event: HubEvent; agent: Agent | null }
   | { type: "command"; command: { agent_id: string } }
-  | { type: "inventory"; machine_id: string };
+  | { type: "inventory"; machine_id: string }
+  | { type: "agent_removed"; agent_id: string };
 
 const NOTIFY_STATES: Record<string, string> = {
   blocked: "needs you",
@@ -105,6 +106,12 @@ export function connectHub(queryClient: QueryClient): () => void {
       } else if (msg.type === "command") {
         queryClient.invalidateQueries({ queryKey: ["commands", msg.command.agent_id] });
         queryClient.invalidateQueries({ queryKey: ["tasks", msg.command.agent_id] });
+      } else if (msg.type === "agent_removed") {
+        const { agents, selectedAgentId } = useHub.getState();
+        const next = { ...agents };
+        delete next[msg.agent_id];
+        useHub.setState({ agents: next, selectedAgentId: selectedAgentId === msg.agent_id ? null : selectedAgentId });
+        queryClient.invalidateQueries({ queryKey: ["projects"] });
       } else if (msg.type === "inventory") {
         queryClient.invalidateQueries({ queryKey: ["inventory"] });
         queryClient.invalidateQueries({ queryKey: ["machines"] });

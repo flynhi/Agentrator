@@ -176,6 +176,17 @@ class Store:
         )
         return [self._agent(r) for r in rows]  # type: ignore[misc]
 
+    def closed_agents(self, older_than: float, now: float | None = None) -> list[str]:
+        """Agents that left on purpose (deregistered) long enough ago, with nothing queued."""
+        now = now or time.time()
+        rows = self._q(
+            """SELECT id FROM agents a WHERE state = 'offline' AND state_message = 'deregistered'
+               AND state_changed_at < ? AND NOT EXISTS (
+                   SELECT 1 FROM commands c WHERE c.agent_id = a.id AND c.status = 'queued')""",
+            (now - older_than,),
+        )
+        return [r["id"] for r in rows]
+
     def delete_agent(self, agent_id: str) -> None:
         self._x("DELETE FROM agents WHERE id=?", (agent_id,))
 
