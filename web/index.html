@@ -9,6 +9,14 @@
     <meta name="theme-color" content="#111827" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Agentrator</title>
+    <script>
+      // Set the theme before the page paints, so there is no flash of the wrong one.
+      (function () {
+        var c = localStorage.getItem("agentrator.theme");
+        var dark = c === "dark" || (c !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.classList.add("dark");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

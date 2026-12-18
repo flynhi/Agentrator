@@ -35,3 +35,14 @@ npm run dist:win   # Windows installer into desktop/dist (on Windows)
 ```
 
 Settings and logs live in `%APPDATA%\Agentrator` (`config.json`, `logs\`).
+
+## Desktop shortcut
+
+The installer puts an **Agentrator** shortcut on the desktop and in the Start menu.
+Running from source instead? `powershell -ExecutionPolicy Bypass -File scripts\desktop-shortcut.ps1`
+makes the same shortcut (it opens the installed app if there is one, otherwise the app in `desktop\`).
+
+## Theme
+
+Light, Dark or "same as Windows" from the switch in the dashboard's top bar. The Desktop App's
+title bar, settings and splash screens follow the same choice, and it is remembered.

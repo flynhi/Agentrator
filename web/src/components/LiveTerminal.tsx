@@ -5,12 +5,38 @@ import "@xterm/xterm/css/xterm.css";
 
 import { terminalSocketUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useTheme } from "@/lib/theme";
 
-const THEME = {
+const DARK = {
   background: "#14161c",
   foreground: "#e6e8ee",
   cursor: "#e6e8ee",
+  cursorAccent: "#14161c",
   selectionBackground: "#3a4256",
+};
+const LIGHT = {
+  background: "#fbfbfd",
+  foreground: "#1f2330",
+  cursor: "#1f2330",
+  cursorAccent: "#fbfbfd",
+  selectionBackground: "#c9d4ea",
+  // Agents assume a dark terminal; darken the pale ANSI colors so they stay readable.
+  black: "#1f2330",
+  red: "#c0392b",
+  green: "#1e8a4c",
+  yellow: "#9a6b00",
+  blue: "#2f5fb3",
+  magenta: "#8e3fa8",
+  cyan: "#0f7c8c",
+  white: "#6b7180",
+  brightBlack: "#5c6270",
+  brightRed: "#d0453a",
+  brightGreen: "#249a57",
+  brightYellow: "#a87700",
+  brightBlue: "#3b6fd0",
+  brightMagenta: "#a04dbb",
+  brightCyan: "#12909f",
+  brightWhite: "#3a3f4b",
 };
 
 type Status = "connecting" | "live" | "closed" | "unavailable";
@@ -33,13 +59,15 @@ export function LiveTerminal({
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("connecting");
   const [note, setNote] = useState<string | null>(null);
+  const [, dark] = useTheme();
+  const termRef = useRef<Terminal | null>(null);
 
   useEffect(() => {
     if (!host.current) return;
     const term = new Terminal({
       fontSize,
       fontFamily: '"Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace',
-      theme: THEME,
+      theme: document.documentElement.classList.contains("dark") ? DARK : LIGHT,
       scrollback: 5000,
       cursorBlink: interactive,
       disableStdin: !interactive,
@@ -49,6 +77,7 @@ export function LiveTerminal({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current);
+    termRef.current = term;
 
     let closedByUs = false;
     let lastCols = 0;
@@ -117,11 +146,16 @@ export function LiveTerminal({
       input?.dispose();
       ws.close();
       term.dispose();
+      termRef.current = null;
     };
   }, [agentId, interactive, fontSize]);
 
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = dark ? DARK : LIGHT;
+  }, [dark]);
+
   return (
-    <div className={cn("relative overflow-hidden rounded-lg bg-[#14161c]", className)}>
+    <div className={cn("relative overflow-hidden rounded-lg border bg-[#fbfbfd] dark:border-transparent dark:bg-[#14161c]", className)}>
       <div ref={host} className={cn("h-full w-full", interactive ? "p-2" : "p-1")} />
       {status !== "live" && (
         <div className="absolute inset-x-0 bottom-0 bg-black/60 px-3 py-1.5 text-xs text-white/80">

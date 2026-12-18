@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, FolderKanban, LayoutDashboard, Plus, SquareTerminal, Users } from "lucide-react";
+import { Bell, BellOff, FolderKanban, LayoutDashboard, Monitor, Moon, Plus, SquareTerminal, Sun, Users } from "lucide-react";
 
 import { HUB_URL } from "@/lib/api";
 import { IN_DESKTOP, connectHub, useHub, type View } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { setTheme, useTheme, type ThemeChoice } from "@/lib/theme";
 import { needsAttention } from "@/components/status";
 import { AgentSidebar } from "@/views/AgentSidebar";
 import { AgentDetail } from "@/views/AgentDetail";
@@ -104,6 +105,7 @@ export default function App() {
               <Plus className="size-3.5" /> New agent
             </button>
           )}
+          <ThemeSwitch />
           {!IN_DESKTOP && <button onClick={toggleNotify} title={notify ? "Desktop alerts on" : "Desktop alerts off"} className="hover:text-foreground">
             {notify ? <Bell className="size-4" /> : <BellOff className="size-4" />}
           </button>}
@@ -139,6 +141,33 @@ export default function App() {
         {connection !== "unauthorized" && !connecting && view === "fleet" && <FleetView />}
       </main>
       <NewAgentDialog />
+    </div>
+  );
+}
+
+const THEMES: { id: ThemeChoice; label: string; icon: typeof Sun }[] = [
+  { id: "light", label: "Light", icon: Sun },
+  { id: "dark", label: "Dark", icon: Moon },
+  { id: "system", label: "Same as system", icon: Monitor },
+];
+
+function ThemeSwitch() {
+  const [choice] = useTheme();
+  return (
+    <div role="radiogroup" aria-label="Theme" className="flex items-center rounded-md border p-0.5">
+      {THEMES.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          role="radio"
+          aria-checked={choice === id}
+          title={label}
+          aria-label={label}
+          onClick={() => setTheme(id)}
+          className={cn("rounded p-1 hover:text-foreground", choice === id && "bg-muted text-foreground")}
+        >
+          <Icon className="size-3.5" />
+        </button>
+      ))}
     </div>
   );
 }

@@ -13,6 +13,7 @@ const DEFAULTS = {
   token: "", // hub token, if the hub uses AGENTRATOR_API_TOKEN
   alerts: true, // native notifications for "needs you", "finished", "error"
   closeToTray: true,
+  theme: "system", // "system" | "light" | "dark", chosen in the dashboard's top bar
 };
 
 function load(file) {

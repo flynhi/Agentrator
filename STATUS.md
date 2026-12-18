@@ -65,3 +65,7 @@ None.
   type and answer prompts), Terminals grid, Close button, "Start an agent here" in
   Projects. `--no-terminals` turns it off. 40 tests. Not yet run on Windows (ConPTY path
   untested here).
+- 2026-12-18: Light / Dark / System theme switch in the dashboard top bar (remembered;
+  terminal colors follow; Desktop App title bar and own screens follow via `theme:set`).
+  Desktop shortcut: installer creates desktop + Start menu shortcuts; source runs use
+  `scripts\desktop-shortcut.ps1`.

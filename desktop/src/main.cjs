@@ -4,7 +4,7 @@
 "use strict";
 
 const path = require("node:path");
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, shell } = require("electron");
 
 const config = require("./config.cjs");
 const { AlertTracker } = require("./alerts.cjs");
@@ -13,6 +13,7 @@ const QRCode = require("qrcode");
 const { ServiceManager, findRoot, lanAddresses } = require("./services.cjs");
 
 const APP_ID = "dev.agentrator.desktop";
+const THEMES = ["system", "light", "dark"];
 const ICON = path.join(__dirname, "tray-32.png");
 
 let settings;
@@ -38,6 +39,7 @@ function boot() {
   app.setAppUserModelId(APP_ID); // Windows: needed for native notifications
   configFile = path.join(app.getPath("userData"), "config.json");
   settings = config.load(configFile);
+  nativeTheme.themeSource = THEMES.includes(settings.theme) ? settings.theme : "system";
   Menu.setApplicationMenu(null);
   createTray();
   createWindow();
@@ -54,7 +56,7 @@ function createWindow() {
     minHeight: 560,
     title: "Agentrator",
     icon: path.join(__dirname, "app-icon.png"),
-    backgroundColor: "#0b1220",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#16181f" : "#f8f9fb",
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload-app.cjs"),
@@ -319,6 +321,14 @@ function saveSettings(patch) {
 function fromAppPage(e) {
   return e.senderFrame && e.senderFrame.url.startsWith("file:");
 }
+// Theme: the only call hub pages may make. It takes one of three words, so a page
+// can do nothing with it but pick light, dark or system for the app's windows.
+ipcMain.handle("theme:set", (_e, choice) => {
+  if (!THEMES.includes(choice)) return false;
+  nativeTheme.themeSource = choice; // title bar, settings, splash and the dashboard's "system" follow
+  if (settings.theme !== choice) settings = config.save(configFile, { ...settings, theme: choice });
+  return true;
+});
 ipcMain.handle("config:get", (e) => (fromAppPage(e) ? settings : null));
 ipcMain.handle("status:get", (e) => (fromAppPage(e) ? status : null));
 ipcMain.handle("config:save", async (e, patch) => {
