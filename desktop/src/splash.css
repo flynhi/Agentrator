@@ -1,0 +1,7 @@
+body { display: flex; align-items: center; justify-content: center; height: 100vh; }
+main { text-align: center; max-width: 460px; padding: 24px; }
+h1 { font-size: 20px; margin: 12px 0 4px; }
+#services { list-style: none; padding: 0; margin: 12px 0; font-size: 12px; }
+#services li { display: inline-block; margin: 0 6px; }
+#services b { font-weight: 600; }
+#actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }

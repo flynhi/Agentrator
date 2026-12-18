@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, FolderKanban, LayoutDashboard, Users } from "lucide-react";
 
 import { HUB_URL } from "@/lib/api";
-import { connectHub, useHub, type View } from "@/lib/store";
+import { IN_DESKTOP, connectHub, useHub, type View } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { needsAttention } from "@/components/status";
 import { AgentSidebar } from "@/views/AgentSidebar";
@@ -11,6 +11,7 @@ import { AgentDetail } from "@/views/AgentDetail";
 import { Overview } from "@/views/Overview";
 import { ProjectsView } from "@/views/ProjectsView";
 import { FleetView } from "@/views/FleetView";
+import { SignIn } from "@/views/SignIn";
 
 const NAV: { id: View; label: string; icon: typeof Users }[] = [
   { id: "agents", label: "Agents", icon: LayoutDashboard },
@@ -28,8 +29,20 @@ export default function App() {
   const attention = useHub((s) => Object.values(s.agents).filter((a) => needsAttention(a.state)).length);
   const notify = useHub((s) => s.notify);
   const setNotify = useHub((s) => s.setNotify);
+  const [connecting, setConnecting] = useState(false);
 
   useEffect(() => connectHub(qc), [qc]);
+  useEffect(() => {
+    // The Desktop App opens an agent when its alert is clicked.
+    const onSelect = (e: Event) => select((e as CustomEvent<string>).detail);
+    const onUnauthorized = () => useHub.setState({ connection: "unauthorized" });
+    window.addEventListener("agentrator:select", onSelect);
+    window.addEventListener("agentrator:unauthorized", onUnauthorized);
+    return () => {
+      window.removeEventListener("agentrator:select", onSelect);
+      window.removeEventListener("agentrator:unauthorized", onUnauthorized);
+    };
+  }, [select]);
   useEffect(() => {
     document.title = attention ? `(${attention}) Agentrator` : "Agentrator";
   }, [attention]);
@@ -78,29 +91,38 @@ export default function App() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
-          <button onClick={toggleNotify} title={notify ? "Desktop alerts on" : "Desktop alerts off"} className="hover:text-foreground">
+          {!IN_DESKTOP && <button onClick={toggleNotify} title={notify ? "Desktop alerts on" : "Desktop alerts off"} className="hover:text-foreground">
             {notify ? <Bell className="size-4" /> : <BellOff className="size-4" />}
-          </button>
-          <span className="flex items-center gap-1.5" title={HUB_URL}>
+          </button>}
+          <button className="flex items-center gap-1.5 hover:text-foreground" title={`${HUB_URL} (click to change)`} onClick={() => setConnecting(true)}>
             <span
               className={cn(
                 "size-2 rounded-full",
                 connection === "live" ? "bg-success" : connection === "connecting" ? "bg-warning" : "bg-destructive",
               )}
             />
-            {connection === "live" ? "Live" : connection === "connecting" ? "Connecting" : "Hub unreachable"}
-          </span>
+            {connection === "live"
+              ? "Live"
+              : connection === "connecting"
+                ? "Connecting"
+                : connection === "unauthorized"
+                  ? "Sign in needed"
+                  : "Hub unreachable"}
+          </button>
         </div>
       </header>
       <main className="flex min-h-0 flex-1">
-        {view === "agents" && (
+        {(connection === "unauthorized" || connecting) && (
+          <SignIn reason={connection === "unauthorized" ? "unauthorized" : "manual"} onCancel={connecting && connection !== "unauthorized" ? () => setConnecting(false) : undefined} />
+        )}
+        {connection !== "unauthorized" && !connecting && view === "agents" && (
           <>
             <AgentSidebar />
             {selected ? <AgentDetail agentId={selected} /> : <Overview />}
           </>
         )}
-        {view === "projects" && <ProjectsView />}
-        {view === "fleet" && <FleetView />}
+        {connection !== "unauthorized" && !connecting && view === "projects" && <ProjectsView />}
+        {connection !== "unauthorized" && !connecting && view === "fleet" && <FleetView />}
       </main>
     </div>
   );

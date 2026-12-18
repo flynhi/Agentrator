@@ -57,7 +57,15 @@ try {
     } else { Write-Host "NATS already running on :4222" }
 
     # Dashboard build (needs Node.js; skipped if already built)
-    if (-not (Test-Path (Join-Path $Root "web\dist\index.html"))) {
+    # Rebuild when never built, or when the sources changed since (e.g. after git pull)
+    $built = Join-Path $Root "web\dist\index.html"
+    $stale = -not (Test-Path $built)
+    if (-not $stale) {
+      $newest = Get-ChildItem (Join-Path $Root "web\src"), (Join-Path $Root "web\index.html"), (Join-Path $Root "web\package.json") -Recurse -File |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      $stale = $newest.LastWriteTime -gt (Get-Item $built).LastWriteTime
+    }
+    if ($stale) {
       if (Get-Command npm -ErrorAction SilentlyContinue) {
         Push-Location (Join-Path $Root "web")
         try {

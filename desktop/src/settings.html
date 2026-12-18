@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'" />
+  <title>Agentrator settings</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <form id="form">
+    <h1>Settings</h1>
+    <fieldset>
+      <legend>Hub</legend>
+      <label class="row"><input type="radio" name="mode" value="local" /> Run Agentrator on this PC</label>
+      <div class="indent" data-mode="local">
+        <label>Agentrator folder
+          <span class="pick"><input type="text" name="root" readonly /><button type="button" id="pick">Browse…</button></span>
+        </label>
+        <label>Port <input type="number" name="port" min="1024" max="65535" /></label>
+        <label class="row"><input type="checkbox" name="lan" /> Let my phone and other PCs connect (listen on the network)</label>
+      </div>
+      <label class="row"><input type="radio" name="mode" value="remote" /> Connect to a hub on another machine</label>
+      <div class="indent" data-mode="remote">
+        <label>Hub address <input type="text" name="remoteUrl" placeholder="http://192.168.1.20:8787" /></label>
+      </div>
+      <label>Token (only if the hub uses AGENTRATOR_API_TOKEN) <input type="password" name="token" autocomplete="off" /></label>
+    </fieldset>
+    <fieldset>
+      <legend>Behaviour</legend>
+      <label class="row"><input type="checkbox" name="alerts" /> Alert me when an agent needs me, finishes or fails</label>
+      <label class="row"><input type="checkbox" name="closeToTray" /> Keep running in the tray when I close the window</label>
+    </fieldset>
+    <p id="note" class="muted"></p>
+    <div class="buttons"><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>
+  <script src="settings.js"></script>
+</body>
+</html>

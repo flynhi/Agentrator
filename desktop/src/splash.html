@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'" />
+  <title>Agentrator</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="splash.css" />
+</head>
+<body>
+  <main>
+    <img src="app-icon.png" alt="" width="64" height="64" />
+    <h1>Agentrator</h1>
+    <p id="message" class="muted">Starting…</p>
+    <ul id="services"></ul>
+    <div id="actions" hidden>
+      <button id="pick" class="primary" hidden>Choose folder…</button>
+      <button id="retry">Try again</button>
+      <button id="settings">Settings</button>
+      <button id="logs">Show logs</button>
+    </div>
+  </main>
+  <script src="splash.js"></script>
+</body>
+</html>

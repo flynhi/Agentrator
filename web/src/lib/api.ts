@@ -130,6 +130,16 @@ export function getToken(): string | null {
   return localStorage.getItem("agentrator.token");
 }
 
+/** Save a hub address and token (Web App sign-in) and reload to use them. */
+export function signIn(hubUrl: string, token: string): void {
+  const url = hubUrl.trim().replace(/\/+$/, "");
+  if (url) localStorage.setItem("agentrator.hub", url);
+  else localStorage.removeItem("agentrator.hub");
+  if (token.trim()) localStorage.setItem("agentrator.token", token.trim());
+  else localStorage.removeItem("agentrator.token");
+  window.location.reload();
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -157,6 +167,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* keep status text */
     }
+    if (res.status === 401) window.dispatchEvent(new Event("agentrator:unauthorized"));
     throw new ApiError(res.status, detail);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);

@@ -21,3 +21,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </React.StrictMode>,
 );
+
+// Web App: installable, and the shell opens offline. Served by the hub at /ui/.
+if (import.meta.env.PROD && "serviceWorker" in navigator && window.location.pathname.startsWith("/ui/")) {
+  navigator.serviceWorker.register("/ui/sw.js", { scope: "/ui/" }).catch(() => {});
+}

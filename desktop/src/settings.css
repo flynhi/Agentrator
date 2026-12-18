@@ -1,0 +1,10 @@
+body { padding: 16px 20px; }
+h1 { font-size: 18px; margin: 0 0 12px; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px 12px; }
+legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+label { display: block; margin: 8px 0 0; font-size: 13px; }
+label.row { display: flex; align-items: center; gap: 8px; }
+.indent { margin-left: 24px; }
+.indent[aria-disabled="true"] { opacity: 0.5; }
+.pick { display: flex; gap: 6px; margin-top: 2px; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; }

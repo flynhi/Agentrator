@@ -2,7 +2,16 @@
 
 A lightweight Agent Command & Dispatch Hub for AI agents that already run independently. It separates orchestration (commands and state) from execution (the agents' work) using a message broker and a thin API.
 
-## Quick start on Windows
+## Two apps
+
+| | What it is | How to get it |
+|---|---|---|
+| **Agentrator Desktop App** | Windows app (Electron). Starts NATS, the hub and the connector in the background, shows the command center in its own window, sits in the tray, and raises native alerts when an agent needs you or finishes. | Installer from the **Desktop App** GitHub Actions run (artifact `Agentrator-Setup-windows`), or `cd desktop && npm install && npm start`. See [desktop/README.md](desktop/README.md). |
+| **Agentrator Web App** | The same command center in any browser, served by the hub at `/ui/`. Installable (PWA) on a phone or PC; asks for the hub token when the hub has one. | Open `http://HUB:8787/ui/`, then "Install app" / "Add to Home Screen". Start the hub with `-Lan` (or the desktop setting) to reach it from your phone. |
+
+Both apps use the same hub, so you can keep the Desktop App on your PC and use the Web App on your phone.
+
+## Quick start on Windows (script)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\start.ps1      # NATS + hub + dashboard + connector
@@ -29,4 +38,4 @@ See [connector/README.md](connector/README.md) and [hub/README.md](hub/README.md
 
 Try the dashboard without real agents: `uv run python examples/demo_agents.py`.
 
-Status: hub core and dashboard done; end-to-end setup next. See [STATUS.md](STATUS.md). Agents working on this repository start at [AGENTS.md](AGENTS.md).
+Status: hub, dashboard (Web App), Desktop App, hand-offs between agents. See [STATUS.md](STATUS.md). Agents working on this repository start at [AGENTS.md](AGENTS.md).

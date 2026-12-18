@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { eventsSocketUrl, type Agent, type HubEvent, type ProjectSummary } from "./api";
 
 export type View = "agents" | "projects" | "fleet";
-export type Connection = "connecting" | "live" | "offline";
+export type Connection = "connecting" | "live" | "offline" | "unauthorized";
 
 interface HubState {
   connection: Connection;
@@ -50,7 +50,11 @@ const NOTIFY_STATES: Record<string, string> = {
   error: "hit an error",
 };
 
+/** Running inside the Agentrator Desktop App, which raises native alerts itself. */
+export const IN_DESKTOP = typeof window !== "undefined" && !!(window as { agentratorDesktop?: { desktop?: boolean } }).agentratorDesktop?.desktop;
+
 function maybeNotify(before: Agent | undefined, after: Agent) {
+  if (IN_DESKTOP) return;
   if (!useHub.getState().notify || typeof Notification === "undefined") return;
   if (Notification.permission !== "granted" || before?.state === after.state) return;
   const verb = NOTIFY_STATES[after.state];
@@ -118,8 +122,13 @@ export function connectHub(queryClient: QueryClient): () => void {
         queryClient.invalidateQueries({ queryKey: ["machines"] });
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (stopped) return;
+      if (e.code === 4401) {
+        // The hub wants a token: show the sign-in screen instead of retrying.
+        useHub.setState({ connection: "unauthorized" });
+        return;
+      }
       useHub.setState({ connection: "offline" });
       timer = setTimeout(open, delay);
       delay = Math.min(delay * 2, 10_000);

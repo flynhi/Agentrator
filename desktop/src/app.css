@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; --bg: #f8fafc; --card: #fff; --fg: #0f172a; --muted: #64748b; --border: #e2e8f0; --accent: #0891b2; --danger: #dc2626; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0b1220; --card: #111827; --fg: #e5e7eb; --muted: #94a3b8; --border: #1f2937; --accent: #22d3ee; --danger: #f87171; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+button, input, select { font: inherit; color: inherit; }
+button { border: 1px solid var(--border); background: var(--card); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #0b1220; } }
+input[type=text], input[type=password], input[type=number] { width: 100%; border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 5px 8px; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); }

@@ -520,6 +520,9 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
     @app.websocket("/events")
     async def events(ws: WebSocket) -> None:
         if settings.api_token and ws.query_params.get("token") != settings.api_token:
+            # Accept first: a close before accept reaches browsers as a bare 1006,
+            # and the Web App needs 4401 to show its sign-in screen.
+            await ws.accept()
             await ws.close(code=4401)
             return
         await ws.accept()

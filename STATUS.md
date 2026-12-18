@@ -43,3 +43,8 @@ None.
   `waiting`) until that task is done, then is sent; if it fails, followers are
   `skipped`. Dashboard composer has a "Start after" picker; tasks show what they
   wait on. Closed agents are removed after 10 min. Provider icons in the UI. 33 tests.
+- 2026-12-18: Two apps. Web App: the dashboard is an installable PWA (manifest,
+  service worker) with a hub sign-in screen (token, hub address). Desktop App
+  (`desktop/`, Electron): runs NATS + hub + connector, tray, native alerts, settings
+  (local or remote hub), Windows installer via `.github/workflows/desktop.yml`.
+  Tested here under Xvfb; not yet run on Windows.
