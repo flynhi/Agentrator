@@ -35,3 +35,7 @@ None.
   answers with a fresh inventory, so a hub restart no longer shows stale projects
   until the 5-minute rescan. 31 tests pass. Real dispatch test pending: t9
   (Antigravity) waits on a permission prompt, t10 (Gemini) has a menu open.
+- 2026-12-18: real dispatch verified on Elvin's PC: Antigravity t15 got a read-only
+  task from the hub API; working in 0.3 s, done in 19 s, task marked done. Fixed after:
+  frozen "Sign in required" in agent metadata; task text sent as `text` now stored.
+  Note: Antigravity defaults to Auto mode (may run commands without asking).

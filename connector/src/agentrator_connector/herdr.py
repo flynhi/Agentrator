@@ -419,7 +419,9 @@ class HerdrBridge:
             adapter=self.backend.name,
             nc=self._nc,
             heartbeat_interval=self.heartbeat_interval,
-            metadata={"kind": agent.kind, "cwd": agent.cwd, **agent.metadata},
+            # status_message/status_kind change over time and travel as the state
+            # message; keeping them here would freeze the first value (e.g. "Sign in required").
+            metadata={"kind": agent.kind, "cwd": agent.cwd, **{k: v for k, v in agent.metadata.items() if k not in ("status_message", "status_kind")}},
         )
         tracked = _Tracked(connector=conn, agent=agent)
         conn.state = _STATE_MAP.get(agent.status, AgentState.UNKNOWN)

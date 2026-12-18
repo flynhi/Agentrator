@@ -240,7 +240,7 @@ class Hub:
         cmd_id = uuid.uuid4().hex
         if type_ == CommandType.DISPATCH:
             payload.setdefault("task_id", uuid.uuid4().hex)
-            self.store.add_task(payload["task_id"], agent_id, cmd_id, payload.get("instructions"))
+            self.store.add_task(payload["task_id"], agent_id, cmd_id, payload.get("instructions") or payload.get("text"))
         if type_ == CommandType.PAUSE:
             self.store.set_paused(agent_id, True)
         elif type_ == CommandType.RESUME:

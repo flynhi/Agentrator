@@ -164,6 +164,7 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
         assert ids["desk-t8"]["state"] == "unknown"  # claude never reported a status
         assert ids["desk-t9"]["state"] == "blocked" and ids["desk-t9"]["state_message"] == "Allow npm install?"
         assert ids["desk-t9"]["name"] == "Claude Code t9"
+        assert "status_message" not in ids["desk-t9"]["metadata"]  # only the live state_message
         assert ids["desk-t9"]["project"] == "api"  # launch folder, not the wrapping shell's
         # Gemini CLI reports nothing to Herdr; its window title gives the state.
         assert ids["desk-t11"]["state"] == "idle" and ids["desk-t11"]["name"] == "Gemini CLI t11"
@@ -176,8 +177,9 @@ async def test_herdr_app_hc_backend(hub, tmp_path, monkeypatch):
 
         await eventually(gemini_working)
 
-        r = await c.post("/agents/desk-t8/commands", json={"type": "dispatch", "payload": {"instructions": "fix checkout"}})
+        r = await c.post("/agents/desk-t8/commands", json={"type": "dispatch", "payload": {"text": "fix checkout"}})
         task_id = r.json()["payload"]["task_id"]
+        assert (await c.get(f"/tasks/{task_id}")).json()["instructions"] == "fix checkout"
 
         async def sent():
             return json.loads(state_file.read_text()).get("sent") == [["t8", "fix checkout"]]
