@@ -22,7 +22,7 @@ from typing import Any
 
 import nats
 
-from .protocol import AgentState, Envelope, EventType, events_subject, inventory_subject, make_agent_id
+from .protocol import RESCAN_SUBJECT, AgentState, Envelope, EventType, events_subject, inventory_subject, make_agent_id
 from .providers import Inventory, inventory
 
 DEFAULT_NATS = os.environ.get("AGENTRATOR_NATS_URL", "nats://127.0.0.1:4222")
@@ -209,13 +209,26 @@ def _run(args: argparse.Namespace) -> int:
 
         watcher = SessionStateWatcher(nc, machine, skip_provider=tracked_by_herdr)
         watcher_task = asyncio.create_task(watcher.run())
+        rescan_now = asyncio.Event()
+
+        async def on_rescan(_msg) -> None:
+            rescan_now.set()
+
+        await nc.subscribe(RESCAN_SUBJECT, cb=on_rescan)
         try:
             while not stop.is_set():
-                try:
-                    await asyncio.wait_for(stop.wait(), args.rescan_interval)
-                except asyncio.TimeoutError:
-                    inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
-                    await publish_inventory(nc, inv)
+                waiter = asyncio.create_task(rescan_now.wait())
+                stopper = asyncio.create_task(stop.wait())
+                await asyncio.wait({waiter, stopper}, timeout=args.rescan_interval, return_when=asyncio.FIRST_COMPLETED)
+                waiter.cancel()
+                stopper.cancel()
+                if stop.is_set():
+                    break
+                if rescan_now.is_set():
+                    logging.info("hub asked for a rescan")
+                rescan_now.clear()
+                inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
+                await publish_inventory(nc, inv)
         finally:
             watcher.stop()
             await watcher_task

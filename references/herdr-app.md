@@ -67,3 +67,10 @@ Pane ids live only in `herdr-app ls` (spaces → tabs → terminals).
 | Kiro CLI | `kiro-cli` | `~/.kiro/session-index/` (no stored conversations seen) | no | unknown |
 
 Herdr App answers `OSC 7501;?` with its supported states, so any agent implementing OSC 7501 shows a status without setup.
+
+## Known limit: Gemini CLI menus (2026-12-18)
+Gemini CLI reports no status to Herdr App; its state comes from the tab title.
+With Gemini's Settings menu open the title still reads "◇ Ready", so Agentrator
+shows the agent as idle. A dispatch pastes text and presses Enter, which would act
+on the open menu instead of the chat. Check the screen before dispatching to a
+Gemini agent until there is a better signal.

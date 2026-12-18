@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from agentrator_connector.protocol import (
     EVENTS_WILDCARD,
     INVENTORY_WILDCARD,
+    RESCAN_SUBJECT,
     WORK_COMMANDS,
     AckStatus,
     AgentState,
@@ -79,6 +80,8 @@ class Hub:
         await self.nc.subscribe(EVENTS_WILDCARD, cb=self._on_event_msg)
         await self.nc.subscribe(INVENTORY_WILDCARD, cb=self._on_inventory_msg)
         self._sweeper = asyncio.create_task(self._sweep_loop())
+        # Inventories sent while the hub was down are lost (core NATS); ask again.
+        await self.nc.publish(RESCAN_SUBJECT, b"")
 
     async def stop(self) -> None:
         if self._sweeper:

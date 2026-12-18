@@ -296,3 +296,37 @@ async def test_antigravity_watcher_reports_working_then_done(hub, tmp_path):
         await eventually(lambda: state("done"))
     finally:
         await nc.drain()
+
+
+async def test_connector_resends_inventory_when_hub_asks(hub, tmp_path):
+    """A hub that starts after the connector asks for a rescan instead of waiting minutes."""
+    import os
+    import subprocess
+    import sys
+
+    from agentrator_connector.protocol import RESCAN_SUBJECT
+
+    c = hub["client"]
+    env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "PATH": os.path.dirname(sys.executable)}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "agentrator_connector.cli", "--nats", hub["nats_url"], "run", "--machine", "box",
+         "--no-herdr", "--rescan-interval", "600"],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        async def first():
+            return [m["machine_id"] for m in (await c.get("/machines")).json()] == ["box"]
+
+        await eventually(first, timeout=15)
+        before = (await c.get("/machines")).json()[0]["received_at"]
+        nc = await nats.connect(hub["nats_url"])
+        await nc.publish(RESCAN_SUBJECT, b"")
+        await nc.drain()
+
+        async def resent():
+            return (await c.get("/machines")).json()[0]["received_at"] > before
+
+        await eventually(resent, timeout=10)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

@@ -23,6 +23,8 @@ from pydantic import BaseModel, Field
 SUBJECT_PREFIX = "agentrator.agents"
 EVENTS_WILDCARD = f"{SUBJECT_PREFIX}.*.events"
 INVENTORY_WILDCARD = "agentrator.machines.*.inventory"
+# The hub publishes here when it starts so connectors resend their inventory.
+RESCAN_SUBJECT = "agentrator.machines.rescan"
 
 _AGENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")

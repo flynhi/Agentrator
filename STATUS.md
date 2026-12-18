@@ -30,3 +30,8 @@ Recorded in [references/architecture.md](references/architecture.md#decisions).
 
 ## Blockers
 None.
+
+- 2026-12-18: hub publishes `agentrator.machines.rescan` on start; `connector run`
+  answers with a fresh inventory, so a hub restart no longer shows stale projects
+  until the 5-minute rescan. 31 tests pass. Real dispatch test pending: t9
+  (Antigravity) waits on a permission prompt, t10 (Gemini) has a menu open.
