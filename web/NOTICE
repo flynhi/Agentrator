@@ -22,3 +22,7 @@ T3 Tools Inc. and uses none of its names, logos or icons.
 Provider icons (src/components/provider.tsx) use marks from Simple Icons
 (https://simpleicons.org), released under CC0-1.0. The marks remain trademarks of
 their owners and are used only to identify each tool.
+
+Codex, OpenCode, Antigravity, Kiro and Hermes (Nous Research) icons in
+src/assets/providers come from Devicon (https://devicon.dev, via devicons.io),
+released under the MIT License. They remain trademarks of their owners.

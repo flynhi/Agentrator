@@ -24,6 +24,8 @@ AGENTS = [
     ("laptop-agy-site", "Antigravity t12", "landing-site", "laptop", "herdr-app"),
     ("build-box-opencode-api", "OpenCode api", "payments-api", "build-box", "sdk"),
     ("build-box-claude-api", "Claude Code reviewer", "payments-api", "build-box", "sdk"),
+    ("build-box-kiro-api", "Kiro t20", "payments-api", "build-box", "herdr-app"),
+    ("build-box-hermes-api", "Hermes t21", "payments-api", "build-box", "herdr-app"),
 ]
 
 

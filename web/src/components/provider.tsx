@@ -1,25 +1,32 @@
 // Provider icons and agent labels, so an agent reads as "Antigravity" with its
 // logo instead of a terminal id like "t15". Brand marks come from Simple Icons
-// (CC0-1.0, https://simpleicons.org); the marks stay their owners' trademarks and
-// are used only to name the tool. Providers without a mark get a lettered tile.
+// (CC0-1.0, https://simpleicons.org) and Devicon (MIT, https://devicon.dev, via
+// devicons.io) in src/assets/providers. The marks stay their owners' trademarks
+// and are used only to name the tool. Providers without a mark get a lettered tile.
 import { siClaude, siGithubcopilot, siGooglegemini, siCursor, siQwen } from "simple-icons";
 
+import antigravityIcon from "@/assets/providers/antigravity.svg";
+import codexIcon from "@/assets/providers/codex.svg";
+import hermesIcon from "@/assets/providers/hermes.svg";
+import kiroIcon from "@/assets/providers/kiro.svg";
+import opencodeIcon from "@/assets/providers/opencode.svg";
 import type { Agent } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Mark = { path: string; hex: string };
 
-type ProviderInfo = { label: string; mark?: Mark; color: string; letter?: string };
+// mark: single-path Simple Icons mark; image: full-color SVG file (Devicon, MIT).
+type ProviderInfo = { label: string; mark?: Mark; image?: string; color: string; letter?: string };
 
 const PROVIDERS: Record<string, ProviderInfo> = {
   claude: { label: "Claude Code", mark: siClaude, color: "#D97757" },
-  codex: { label: "Codex", color: "#10A37F", letter: "Cx" },
-  opencode: { label: "OpenCode", color: "#4B5563", letter: "Oc" },
+  codex: { label: "Codex", image: codexIcon, color: "#10A37F" },
+  opencode: { label: "OpenCode", image: opencodeIcon, color: "#4B5563" },
   copilot: { label: "Copilot", mark: siGithubcopilot, color: "#6E40C9" },
   gemini: { label: "Gemini CLI", mark: siGooglegemini, color: "#8E75B2" },
-  antigravity: { label: "Antigravity", color: "#3B82F6", letter: "A" },
-  hermes: { label: "Hermes", color: "#64748B", letter: "H" },
-  kiro: { label: "Kiro", color: "#7C3AED", letter: "K" },
+  antigravity: { label: "Antigravity", image: antigravityIcon, color: "#3B82F6" },
+  hermes: { label: "Hermes", image: hermesIcon, color: "#64748B" },
+  kiro: { label: "Kiro", image: kiroIcon, color: "#7C3AED" },
   cursor: { label: "Cursor", mark: siCursor, color: "#111827" },
   qwen: { label: "Qwen Code", mark: siQwen, color: "#6950EF" },
   pi: { label: "Pi", color: "#475569", letter: "Pi" },
@@ -77,6 +84,9 @@ export function agentLabel(agent: Pick<Agent, "name" | "metadata">): { title: st
 export function ProviderIcon({ provider, size = 16, className }: { provider: string | null; size?: number; className?: string }) {
   const info = provider ? PROVIDERS[provider] : undefined;
   const box = { width: size, height: size };
+  if (info?.image) {
+    return <img src={info.image} alt={info.label} title={info.label} style={box} className={cn("shrink-0", (provider === "hermes" || provider === "opencode") && "dark:invert", className)} />;
+  }
   if (info?.mark) {
     return (
       <svg role="img" aria-label={info.label} viewBox="0 0 24 24" style={box} className={cn("shrink-0", className)} fill={info.color}>

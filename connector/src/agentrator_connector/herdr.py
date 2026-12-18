@@ -78,7 +78,7 @@ def state_from_title(title: str | None) -> tuple[str, str] | None:
 APP_LABELS = {
     "claude-code": "Claude Code", "claude": "Claude Code", "antigravity": "Antigravity", "agy": "Antigravity",
     "codex": "Codex", "opencode": "OpenCode", "gemini": "Gemini CLI", "copilot": "Copilot", "kiro-cli": "Kiro",
-    "cursor-agent": "Cursor", "pi": "Pi", "goose": "Goose", "aider": "Aider", "qwen": "Qwen Code",
+    "cursor-agent": "Cursor", "hermes": "Hermes", "pi": "Pi", "goose": "Goose", "aider": "Aider", "qwen": "Qwen Code",
 }
 
 
