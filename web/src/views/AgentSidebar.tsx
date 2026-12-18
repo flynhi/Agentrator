@@ -5,6 +5,7 @@ import type { Agent } from "@/lib/api";
 import { useHub } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 import { STATE_META, StatusDot, needsAttention } from "@/components/status";
+import { AgentName, agentLabel, duplicateTitles } from "@/components/provider";
 
 type Group = { project: string; agents: Agent[]; attention: number; working: number };
 
@@ -87,7 +88,7 @@ export function AgentSidebar() {
               </span>
             </button>
             {!collapsed[g.project] &&
-              g.agents.map((a) => (
+              g.agents.map((a, _i, all) => (
                 <button
                   key={a.id}
                   onClick={() => select(a.id)}
@@ -100,10 +101,10 @@ export function AgentSidebar() {
                   <StatusDot state={a.state} className="mt-1.5" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
-                      <span className="truncate font-medium">{a.name}</span>
+                      <AgentName agent={a} showTag={duplicateTitles(all).has(agentLabel(a).title)} titleClassName="font-medium" />
                       <span className="ml-auto shrink-0 text-10 text-muted-foreground">{timeAgo(a.state_changed_at)}</span>
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block truncate pl-[22px] text-xs text-muted-foreground">
                       {a.state === "blocked" && a.state_message ? a.state_message : [a.machine, a.adapter].filter(Boolean).join(" · ")}
                     </span>
                   </span>

@@ -18,3 +18,7 @@ Copyright (c) 2026 T3 Tools Inc. MIT License (LICENSES/t3code-LICENSE).
 The status dot with ping ring in src/components/status.tsx follows the pattern of
 t3code's ConnectionStatusDot. Agentrator is not affiliated with or endorsed by
 T3 Tools Inc. and uses none of its names, logos or icons.
+
+Provider icons (src/components/provider.tsx) use marks from Simple Icons
+(https://simpleicons.org), released under CC0-1.0. The marks remain trademarks of
+their owners and are used only to identify each tool.

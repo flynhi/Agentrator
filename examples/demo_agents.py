@@ -19,6 +19,8 @@ from agentrator_connector.providers import Inventory, Project, Provider, Session
 AGENTS = [
     ("laptop-claude-shop", "Claude Code t9", "shop", "laptop", "herdr-app"),
     ("laptop-codex-shop", "Codex t11", "shop", "laptop", "herdr-app"),
+    ("laptop-claude-shop-2", "Claude Code t14", "shop", "laptop", "herdr-app"),
+    ("laptop-gemini-site", "Gemini CLI t10", "landing-site", "laptop", "herdr-app"),
     ("laptop-agy-site", "Antigravity t12", "landing-site", "laptop", "herdr-app"),
     ("build-box-opencode-api", "OpenCode api", "payments-api", "build-box", "sdk"),
     ("build-box-claude-api", "Claude Code reviewer", "payments-api", "build-box", "sdk"),

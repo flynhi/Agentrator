@@ -7,6 +7,7 @@ import { useHub } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 import { Button } from "@/components/button";
 import { StateBadge } from "@/components/status";
+import { AgentName, agentLabel, providerLabel } from "@/components/provider";
 import { Textarea } from "@/components/ui/textarea";
 import { CompactShortcutKeys } from "@/components/ui/kbd";
 import { Badge } from "@/components/ui/badge";
@@ -65,7 +66,7 @@ function AgentHeader({ agent }: { agent: Agent }) {
     <header className="flex flex-wrap items-start gap-4 border-b px-5 py-4">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-3">
-          <h1 className="truncate text-lg font-semibold">{agent.name}</h1>
+          <h1 className="min-w-0 text-lg font-semibold"><AgentName agent={agent} size={20} showTag /></h1>
           <StateBadge state={agent.state} />
           {agent.paused && agent.state !== "paused" && <Badge variant="outline">pause requested</Badge>}
         </div>
@@ -73,7 +74,7 @@ function AgentHeader({ agent }: { agent: Agent }) {
           <Meta k="Project" v={agent.project} />
           <Meta k="Machine" v={agent.machine} />
           <Meta k="Via" v={agent.adapter} />
-          {kind && <Meta k="Agent" v={kind} />}
+          {kind && <Meta k="Agent" v={providerLabel(kind)} />}
           <Meta k="Seen" v={timeAgo(agent.last_seen)} />
           <Meta k="ID" v={agent.id} mono />
         </dl>
@@ -270,8 +271,8 @@ function Composer({ agent }: { agent: Agent }) {
           }}
           placeholder={
             mode === "dispatch"
-              ? `Give ${agent.name} a task. It's tracked until the agent finishes.`
-              : `Send a message to ${agent.name}'s session.`
+              ? `Give ${agentLabel(agent).title} a task. It's tracked until the agent finishes.`
+              : `Send a message to ${agentLabel(agent).title}'s session.`
           }
           className="max-h-48 min-h-16 resize-none border-0 focus-visible:ring-0"
         />

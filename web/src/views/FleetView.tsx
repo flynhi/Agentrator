@@ -7,6 +7,7 @@ import { useHub } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 import { Button } from "@/components/button";
 import { StateBadge, STATE_META } from "@/components/status";
+import { AgentName, agentLabel } from "@/components/provider";
 import { Textarea } from "@/components/ui/textarea";
 import { groupByProject } from "./AgentSidebar";
 
@@ -83,7 +84,7 @@ export function FleetView() {
                           select(a.id);
                         }}
                       >
-                        {a.name}
+                        <AgentName agent={a} />
                       </button>
                       <span className="ml-auto">
                         <StateBadge state={a.state} />
@@ -109,7 +110,7 @@ export function FleetView() {
               {ids
                 .map((id) => agents[id])
                 .sort((x, y) => STATE_META[x.state].rank - STATE_META[y.state].rank)
-                .map((a) => a.name)
+                .map((a) => agentLabel(a).title)
                 .join(", ")}
             </span>
           )}

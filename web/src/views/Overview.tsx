@@ -2,6 +2,7 @@ import type { AgentState } from "@/lib/api";
 import { useHub } from "@/lib/store";
 import { timeAgo } from "@/lib/utils";
 import { STATE_META, StatusDot, needsAttention } from "@/components/status";
+import { AgentName } from "@/components/provider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const ORDER: AgentState[] = ["blocked", "error", "done", "working", "paused", "idle", "offline"];
@@ -47,7 +48,7 @@ export function Overview() {
                   <button onClick={() => select(a.id)} className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted">
                     <StatusDot state={a.state} className="mt-1.5" />
                     <span className="min-w-0 flex-1">
-                      <span className="font-medium">{a.name}</span>{" "}
+                      <AgentName agent={a} titleClassName="font-medium" />{" "}
                       <span className="text-muted-foreground">{STATE_META[a.state].label.toLowerCase()}</span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {a.state === "blocked" && a.state_message ? a.state_message : [a.project, a.machine].filter(Boolean).join(" · ")}
@@ -74,9 +75,9 @@ export function Overview() {
                   e.type === "state_changed" ? `→ ${p.state}` : e.type === "command_ack" ? `${p.type} ${p.status}` : e.type.replace("_", " ");
                 return (
                   <li key={`${e.seq}-${e.id}`} className="flex gap-2 text-xs">
-                    <span className="w-14 shrink-0 text-muted-foreground tabular-nums">{new Date(e.ts * 1000).toLocaleTimeString()}</span>
-                    <button className="truncate font-medium hover:underline" onClick={() => select(e.agent_id)}>
-                      {a?.name ?? e.agent_id}
+                    <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">{new Date(e.ts * 1000).toLocaleTimeString()}</span>
+                    <button className="min-w-0 font-medium hover:underline" onClick={() => select(e.agent_id)}>
+                      {a ? <AgentName agent={a} size={12} /> : e.agent_id}
                     </button>
                     <span className="truncate text-muted-foreground">{what}</span>
                   </li>

@@ -7,15 +7,9 @@ import { useHub } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { StatusDot } from "@/components/status";
+import { AgentName, ProviderIcon, agentLabel, providerId, providerLabel } from "@/components/provider";
 import { Empty } from "./AgentDetail";
 
-const PROVIDER_LABEL: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  gemini: "Gemini CLI",
-  antigravity: "Antigravity",
-};
 
 export function ProjectsView() {
   const inventory = useQuery({ queryKey: ["inventory"], queryFn: hub.inventory });
@@ -51,6 +45,7 @@ export function ProjectsView() {
               <div className="mt-1 flex flex-wrap gap-1">
                 {m.providers.map((p) => (
                   <Badge key={p.id} variant="outline" className={cn("text-xs", !p.installed && "opacity-60")} title={p.installed ? "Installed" : "Data only"}>
+                    <ProviderIcon provider={providerId(p.id)} size={12} />
                     {p.name}
                     {p.session_count > 0 && <span className="text-muted-foreground">{p.session_count}</span>}
                   </Badge>
@@ -74,7 +69,7 @@ export function ProjectsView() {
           </ProviderChip>
           {providers.map((p) => (
             <ProviderChip key={p} on={provider === p} onClick={() => setProvider(provider === p ? null : p)}>
-              {PROVIDER_LABEL[p] ?? p}
+              <ProviderIcon provider={providerId(p)} size={12} /> {providerLabel(p)}
             </ProviderChip>
           ))}
         </div>
@@ -108,9 +103,7 @@ function ProjectRow({ p, open, toggle }: { p: InventoryProject; open: boolean; t
         </span>
         <span className="flex shrink-0 items-center gap-1">
           {p.providers.map((pr) => (
-            <Badge key={pr} variant="secondary" className="text-xs">
-              {PROVIDER_LABEL[pr] ?? pr}
-            </Badge>
+            <ProviderIcon key={pr} provider={providerId(pr)} size={16} />
           ))}
         </span>
         <span className="w-24 shrink-0 text-right text-xs text-muted-foreground">{p.session_count} sessions</span>
@@ -123,7 +116,7 @@ function ProjectRow({ p, open, toggle }: { p: InventoryProject; open: boolean; t
             <div className="flex flex-wrap gap-1.5">
               {live.map((a) => (
                 <button key={a.id} onClick={() => select(a.id)} className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs hover:bg-muted">
-                  <StatusDot state={a.state} /> {a.name}
+                  <StatusDot state={a.state} /> <AgentName agent={a} size={14} showTag={live.filter((b) => agentLabel(b).title === agentLabel(a).title).length > 1} />
                 </button>
               ))}
             </div>
@@ -131,7 +124,7 @@ function ProjectRow({ p, open, toggle }: { p: InventoryProject; open: boolean; t
           <ul className="space-y-0.5">
             {p.sessions.map((s) => (
               <li key={`${s.provider}:${s.id}`} className="flex items-center gap-2 text-xs">
-                <span className="w-24 shrink-0 text-muted-foreground">{PROVIDER_LABEL[s.provider] ?? s.provider}</span>
+                <span className="flex w-28 shrink-0 items-center gap-1.5 text-muted-foreground"><ProviderIcon provider={providerId(s.provider)} size={12} />{providerLabel(s.provider)}</span>
                 <span className="min-w-0 flex-1 truncate">{s.title || <span className="font-mono text-muted-foreground">{s.id}</span>}</span>
                 {s.state === "working" && <StatusDot state="working" />}
                 <span className="w-16 shrink-0 text-right text-muted-foreground">{timeAgo(s.updated_at)}</span>
@@ -152,7 +145,7 @@ function ProviderChip({ on, onClick, children }: { on: boolean; onClick: () => v
     <button
       onClick={onClick}
       aria-pressed={on}
-      className={cn("rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground hover:text-foreground", on && "border-primary/50 bg-primary/10 text-foreground")}
+      className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground hover:text-foreground", on && "border-primary/50 bg-primary/10 text-foreground")}
     >
       {children}
     </button>
