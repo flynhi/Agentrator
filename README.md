@@ -44,4 +44,4 @@ See [connector/README.md](connector/README.md) and [hub/README.md](hub/README.md
 
 Try the dashboard without real agents: `uv run python examples/demo_agents.py`.
 
-Status: hub, dashboard (Web App), Desktop App, hand-offs between agents. See [STATUS.md](STATUS.md). Agents working on this repository start at [AGENTS.md](AGENTS.md).
+Status: see [STATUS.md](STATUS.md). Agents working on this repository start at [AGENTS.md](AGENTS.md) and follow [HANDOFF.md](HANDOFF.md); the owner's Windows setup is in [docs/windows-runbook.md](docs/windows-runbook.md).

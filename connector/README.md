@@ -15,6 +15,20 @@ This one command:
 
 4. Watches Antigravity and OpenCode session stores, which record whether a conversation is running, and shows each recently active conversation in the hub as working or done, even outside Herdr.
 
+5. Lets the hub start agents on this machine in Agentrator's own terminals ("New agent" in the dashboard): each tool runs in a pseudo-terminal (ConPTY on Windows), its screen is read to tell working / needs you / idle, and the terminal is streamed live to the dashboard. `--no-terminals` turns this off.
+
+### Terminal service (agents that outlive the app)
+
+```bash
+agentrator-connector --nats URL terminals            # long-lived; steps aside if one already runs
+agentrator-connector --nats URL run --terminals-service
+agentrator-connector --nats URL terminals --status   # JSON: running, agents, version, current
+agentrator-connector --nats URL terminals --stop     # ends the service and its agents
+```
+The Desktop App starts the service detached, so agents keep running when the app quits or updates.
+Accounts (several logins of Claude Code or Codex) are kept in `~/.agentrator/accounts.json`
+(`AGENTRATOR_HOME` overrides); each has its own `CLAUDE_CONFIG_DIR` / `CODEX_HOME` folder.
+
 To see what it finds without a hub: `agentrator-connector detect` (or `--json`).
 
 Under Herdr App, start Codex as `codex --no-daemon`. If an agent never reports its status to Herdr App, it shows as `unknown` and finished turns are detected from Herdr's turn counter.
