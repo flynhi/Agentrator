@@ -111,14 +111,12 @@ uv run pytest -q
 cd desktop; npm test
 ```
 
-At `ed73ec0`: **33 passed, 5 skipped, 5 failed.** The 5 failures are all in
-`hub/tests/test_adapters.py` (`test_herdr_bridge_registers_dispatches_and_tracks_state`,
-`test_herdr_app_hc_backend`, `test_hc_errors_are_reported`,
-`test_hc_events_make_updates_instant`, `test_permission_prompt_is_not_done_and_error_fails`).
-They write a `#!/bin/sh` wrapper for a fake `hc`, which Windows cannot execute
-(`WinError 193`). It is a test-harness gap, not a product bug: those tests should skip
-on Windows like `hub/tests/test_terminals.py` does, or use a `.cmd` wrapper. Desktop
-logic tests: 4/4.
+At `0fa40fb`: **37 passed, 5 skipped, 1 failed.** The 5 skips are terminal tests that
+use a POSIX shell wrapper. 24d9b62 made the fake `hc`/`herdr` wrappers `.cmd` files on
+Windows, which fixed 4 of 5 earlier failures. The one left,
+`hub/tests/test_adapters.py::test_herdr_bridge_registers_dispatches_and_tracks_state`,
+still launches a `#!/bin/sh` wrapper (`WinError 193`). It is a test-harness gap, not a
+product bug. Desktop logic tests: 4/4.
 
 ## Checking the hub
 
@@ -162,6 +160,7 @@ process's main window. Save screenshots to `.logs\` and send them to the owner.
 | Restart survival | two agents kept running and came back with the same ids after the app was quit and reopened |
 | Terminal layouts | one at a time, tiles, side by side, stacked, free windows |
 | Themes | Light, Dark, System |
+| Dashboard bundle | terminal code (xterm.js) loads on demand since d743973: main JS 291 kB, terminal 334 kB |
 | Accounts | the New agent dialog shows the Account choice and "+ Add account"; adding and logging in an account is left to the owner |
 
 ## Known issues seen on this PC
@@ -179,7 +178,7 @@ process's main window. Save screenshots to `.logs\` and send them to the owner.
   the new service stepped aside. On 2026-12-18 it had no agents, so it was replaced by
   hand. Since then the running service reports its version, so the next update is the
   first real test of the automatic detection.
-- **Bundle size:** the dashboard JS bundle is about 612 KB (xterm.js); vite warns about it.
+- **Bundle size:** fixed in d743973 (terminal code split out).
 
 ## Hand-off checklist for the next session on this PC
 
