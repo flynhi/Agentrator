@@ -73,9 +73,16 @@ class SessionStateWatcher:
         now = self.clock()
         sessions = await asyncio.to_thread(self._sessions)
         for s in sessions:
-            if s.state is None or (self.skip_provider and self.skip_provider(s.provider)):
+            if s.state is None:
                 continue
             aid = make_agent_id(self.machine, s.provider, s.id[:12])
+            if self.skip_provider and self.skip_provider(s.provider):
+                if aid in self.known:
+                    # Herdr started tracking this provider after we reported the
+                    # session (e.g. right after startup): withdraw the duplicate.
+                    await self._publish(aid, EventType.DEREGISTERED, {})
+                    del self.known[aid]
+                continue
             prev = self.known.get(aid)
             if prev is None and s.state != "working" and now - s.updated_at > self.active_window:
                 continue  # old, quiet conversation: don't clutter the hub

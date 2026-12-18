@@ -296,6 +296,17 @@ async def test_antigravity_watcher_reports_working_then_done(hub, tmp_path):
         make_agy_db(db, [("conv-1234567890ab", "", "Build the landing page", recent, '["file:///C:/work/site"]', "CASCADE_RUN_STATUS_IDLE", 0)])
         await w.scan_once()
         await eventually(lambda: state("done"))
+
+        # Once Herdr tracks Antigravity, the watcher's copy is withdrawn.
+        w.skip_provider = lambda provider: provider == "antigravity"
+        await w.scan_once()
+
+        async def withdrawn():
+            r = await c.get(f"/agents/{aid}")
+            return r.json()["state"] == "offline" and r.json()["state_message"] == "deregistered"
+
+        await eventually(withdrawn)
+        assert aid not in w.known
     finally:
         await nc.drain()
 
