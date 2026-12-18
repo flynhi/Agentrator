@@ -16,14 +16,13 @@ also starts the agents itself, so Herdr is optional. See [CONTEXT.md](CONTEXT.md
 - **Verified on the owner's Windows PC:** Desktop App installed per user with shortcuts; own-terminal Claude
   Code started and showed "Needs you" on its folder-trust question; agents survived an app restart; layouts,
   theme switch and Accounts screen present. Real dispatch to Antigravity through Herdr worked earlier.
-- **Tests:** `uv run pytest -q hub` 24, `connector` 19, desktop 4; web build clean (bundle-size warning only).
+- **Tests:** `uv run pytest -q hub` 24, `connector` 19, desktop 4; web build clean (terminal code loads on demand: main bundle 291 KB).
 
 ## Next step
 1. On the owner's PC: update to the latest commit, let the app replace the outdated terminal service, add a
    second Claude account and sign it in (owner does the sign-in), then run one small real task through an
    own-terminal agent with the owner's OK. Record results here.
-2. Code-split the dashboard (xterm.js made the bundle 612 KB) with a dynamic import of the terminal view.
-3. Decide with the owner whether to create a `main` branch (an open question since stage 1).
+2. Decide with the owner whether to create a `main` branch (an open question since stage 1).
 
 ## Open questions
 - Gemini CLI states: its sign-in fails on the owner's PC, so screen rules for Gemini are unconfirmed.
@@ -36,9 +35,9 @@ also starts the agents itself, so Herdr is optional. See [CONTEXT.md](CONTEXT.md
 None.
 
 ## Hand-off log
-- 2026-12-18 16:10 (Claude, cloud session): wrapped up stages 1–4. Docs restructured (HANDOFF.md, stage 04,
-  architecture subjects/decisions). The owner's PC session writes `docs/windows-runbook.md` and builds the
-  final installer. Nothing half-done in code.
+- 2026-12-18 16:20 (Claude, cloud session): wrapped up stages 1–4. Docs restructured (HANDOFF.md, stage 04,
+  architecture subjects/decisions); `docs/windows-runbook.md` written by the owner's PC session. Test wrappers
+  for fake `hc` are `.cmd` on Windows now (the 5 Windows failures); dashboard code-split. Nothing half-done.
 
 ## History
 - 2026-12-17: Workspace set up with the agent-architect `work-start` method (AGENTS.md, CONTEXT.md, stage contracts, references). Skill copied from flynhi/agent-architect at commit e1178f4 into `.claude/skills/work-start/`.

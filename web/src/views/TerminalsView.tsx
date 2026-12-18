@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/button";
 import { StateBadge } from "@/components/status";
 import { AgentName } from "@/components/provider";
-import { LiveTerminal } from "@/components/LiveTerminal";
+import { LiveTerminal } from "@/components/LazyTerminal";
 
 type Layout = "single" | "grid" | "columns" | "rows" | "free";
 

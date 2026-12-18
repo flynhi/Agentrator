@@ -11,7 +11,7 @@ import { AgentName, agentLabel, providerLabel } from "@/components/provider";
 import { Textarea } from "@/components/ui/textarea";
 import { CompactShortcutKeys } from "@/components/ui/kbd";
 import { Badge } from "@/components/ui/badge";
-import { LiveTerminal } from "@/components/LiveTerminal";
+import { LiveTerminal } from "@/components/LazyTerminal";
 
 export function AgentDetail({ agentId }: { agentId: string }) {
   const agent = useHub((s) => s.agents[agentId]);
