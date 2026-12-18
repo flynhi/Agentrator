@@ -18,6 +18,11 @@ FAKE_HC = Path(__file__).parents[2] / "connector" / "tests" / "fake_hc.py"
 
 
 def wrap(tmp_path, name, script):
+    """An executable that runs `script` with this Python (a .cmd file on Windows)."""
+    if sys.platform == "win32":
+        w = tmp_path / f"{name}.cmd"
+        w.write_text(f'@"{sys.executable}" "{script}" %*\r\n')
+        return str(w)
     w = tmp_path / name
     w.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
     w.chmod(0o755)
