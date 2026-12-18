@@ -123,8 +123,11 @@ async def connect_with_retry(url: str, name: str, wait: float = 60.0):
             delay = min(delay * 2, 5)
 
 
-async def publish_inventory(nc, inv: Inventory) -> None:
-    await nc.publish(inventory_subject(make_agent_id(inv.machine)), json.dumps(inv.to_dict()).encode())
+async def publish_inventory(nc, inv: Inventory, launchable: list[dict] | None = None) -> None:
+    data = inv.to_dict()
+    if launchable is not None:
+        data["launchable"] = launchable  # agent tools this machine can start in its own terminals
+    await nc.publish(inventory_subject(make_agent_id(inv.machine)), json.dumps(data).encode())
     await nc.flush()
 
 
@@ -187,8 +190,17 @@ def _run(args: argparse.Namespace) -> int:
             except NotImplementedError:  # Windows
                 pass
         nc = await connect_with_retry(args.nats, f"agentrator-run:{machine}")
+        host = None
+        launchable = None
+        if not args.no_terminals:
+            from .terminals import TerminalHost, installed_providers
+
+            host = TerminalHost(nc, machine)
+            await host.start()
+            launchable = installed_providers()
+            logging.info("can start agents here: %s", ", ".join(p["name"] for p in launchable) or "none")
         inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
-        await publish_inventory(nc, inv)
+        await publish_inventory(nc, inv, launchable)
         names = ", ".join(p.name for p in inv.providers) or "none"
         logging.info("found providers: %s; %d projects", names, len(inv.projects))
         bridge_task = None
@@ -228,8 +240,14 @@ def _run(args: argparse.Namespace) -> int:
                     logging.info("hub asked for a rescan")
                 rescan_now.clear()
                 inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
-                await publish_inventory(nc, inv)
+                if host is not None:
+                    from .terminals import installed_providers
+
+                    launchable = installed_providers()
+                await publish_inventory(nc, inv, launchable)
         finally:
+            if host is not None:
+                await host.stop()
             watcher.stop()
             await watcher_task
             if bridge_task:
@@ -288,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--hc-bin", default="hc", help="Herdr App core CLI")
     r.add_argument("--no-herdr", action="store_true", help="don't bridge herdr agents")
     r.add_argument("--no-titles", action="store_true", help="don't send session titles (first prompt) to the hub")
+    r.add_argument("--no-terminals", action="store_true", help="don't let the hub start agents in terminals on this machine")
     r.set_defaults(func=_run)
 
     d = sub.add_parser("detect", help="list installed providers and their projects and sessions")

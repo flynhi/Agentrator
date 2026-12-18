@@ -4,7 +4,14 @@ version = "0.1.0"
 description = "Connect running AI agents to an Agentrator hub over NATS"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["nats-py>=2.9", "pydantic>=2.6"]
+dependencies = [
+    "nats-py>=2.9",
+    "ptyprocess>=0.7 ; sys_platform != 'win32'",
+    "pydantic>=2.6",
+    "pyte>=0.8",
+    "pywinpty>=2.0 ; sys_platform == 'win32'",
+    "regex>=2024.0",
+]
 
 [project.scripts]
 agentrator-connector = "agentrator_connector.cli:main"

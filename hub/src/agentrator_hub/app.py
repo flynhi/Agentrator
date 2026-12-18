@@ -33,6 +33,8 @@ from agentrator_connector.protocol import (
     Envelope,
     EventType,
     cmd_subject,
+    launch_subject,
+    terminal_subject,
 )
 
 from .notifier import Notifier
@@ -381,6 +383,13 @@ class TeamIn(BaseModel):
     instructions: str | None = None
 
 
+class LaunchIn(BaseModel):
+    provider: str
+    cwd: str
+    cols: int = 120
+    rows: int = 36
+
+
 def create_app(settings: Settings | None = None, notifier: Notifier | None = None) -> FastAPI:
     settings = settings or Settings()
     hub = Hub(settings, notifier)
@@ -523,6 +532,81 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         if provider:
             projects = [p for p in projects if provider in p.get("providers", [])]
         return projects[:limit]
+
+    @app.post("/machines/{machine_id}/agents", dependencies=[Depends(auth)], status_code=201)
+    async def launch_agent(machine_id: str, body: LaunchIn) -> dict:
+        """Start an agent tool in a new terminal on that machine (its connector runs it)."""
+        assert hub.nc is not None
+        try:
+            subject = launch_subject(machine_id)
+        except ValueError:
+            raise HTTPException(404, "unknown machine") from None
+        try:
+            msg = await hub.nc.request(subject, body.model_dump_json().encode(), timeout=20)
+        except Exception:
+            raise HTTPException(503, "that machine's connector didn't answer (is it running, with terminals on?)") from None
+        reply = json.loads(msg.data)
+        if not reply.get("ok"):
+            raise HTTPException(400, reply.get("error") or "could not start the agent")
+        return reply
+
+    @app.websocket("/agents/{agent_id}/terminal")
+    async def terminal(ws: WebSocket, agent_id: str) -> None:
+        """Live terminal: binary frames carry the agent's output; text frames carry
+        JSON {type: input, data} or {type: resize, cols, rows} from the viewer."""
+        await ws.accept()
+        if settings.api_token and ws.query_params.get("token") != settings.api_token:
+            await ws.close(code=4401)
+            return
+        assert hub.nc is not None
+        try:
+            out_subject = terminal_subject(agent_id, "out")
+        except ValueError:
+            await ws.close(code=4404)
+            return
+        out: asyncio.Queue[bytes] = asyncio.Queue(maxsize=2000)
+
+        async def on_out(msg) -> None:
+            with contextlib.suppress(asyncio.QueueFull):
+                out.put_nowait(msg.data)
+
+        sub = await hub.nc.subscribe(out_subject, cb=on_out)
+        try:
+            snap = await hub.nc.request(terminal_subject(agent_id, "snapshot"), b"", timeout=5)
+        except Exception:
+            await sub.unsubscribe()
+            await ws.send_json({"type": "error", "message": "this agent has no live terminal (it isn't running in Agentrator)"})
+            await ws.close(code=4404)
+            return
+        head, _, history = snap.data.partition(b"\n")
+        await ws.send_json({"type": "hello", **json.loads(head)})
+        if history:
+            await ws.send_bytes(history)
+
+        async def pump_out() -> None:
+            while True:
+                data = await out.get()
+                await ws.send_bytes(data)
+
+        async def pump_in() -> None:
+            while True:
+                msg = json.loads(await ws.receive_text())
+                if msg.get("type") == "input" and isinstance(msg.get("data"), str):
+                    await hub.nc.publish(terminal_subject(agent_id, "in"), msg["data"].encode())
+                elif msg.get("type") == "resize":
+                    size = {"cols": int(msg.get("cols", 0)), "rows": int(msg.get("rows", 0))}
+                    await hub.nc.publish(terminal_subject(agent_id, "resize"), json.dumps(size).encode())
+
+        tasks = [asyncio.create_task(pump_out()), asyncio.create_task(pump_in())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in tasks:
+                t.cancel()
+            with contextlib.suppress(Exception):
+                await sub.unsubscribe()
+            with contextlib.suppress(Exception):
+                await ws.close()
 
     if settings.web_dir:
         app.mount("/ui", StaticFiles(directory=settings.web_dir, html=True), name="ui")

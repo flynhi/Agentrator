@@ -50,6 +50,7 @@ class CommandType(StrEnum):
     RESTART = "restart"
     CANCEL = "cancel"  # payload {task_id?}
     JOIN_TEAM = "join_team"  # payload {team, members: [...], instructions}
+    CLOSE = "close"  # end an agent Agentrator started (closes its terminal)
 
 
 # Commands that start new work and are therefore held while an agent is paused.
@@ -100,6 +101,18 @@ def make_agent_id(*parts: str) -> str:
     raw = "-".join(p for p in parts if p)
     cleaned = _UNSAFE.sub("-", raw).strip("-")[:64]
     return cleaned or "agent"
+
+
+def terminal_subject(agent_id: str, kind: str) -> str:
+    """Terminal stream of an agent Agentrator runs: out, in, resize, snapshot."""
+    _check(agent_id)
+    return f"agentrator.terminals.{agent_id}.{kind}"
+
+
+def launch_subject(machine_id: str) -> str:
+    """Request/reply: start an agent in a new terminal on that machine."""
+    _check(machine_id)
+    return f"agentrator.machines.{machine_id}.launch"
 
 
 def cmd_subject(agent_id: str) -> str:
