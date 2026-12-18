@@ -1,0 +1,6 @@
+body { padding: 16px 20px; }
+h1 { font-size: 17px; margin: 0 0 6px; }
+#qr { display: block; margin: 12px auto; width: 240px; height: 240px; border-radius: 8px; background: #fff; padding: 8px; }
+label { display: block; margin-top: 12px; font-size: 13px; }
+.row { display: flex; gap: 6px; margin-top: 4px; }
+.small { font-size: 12px; margin: 6px 0 0; }

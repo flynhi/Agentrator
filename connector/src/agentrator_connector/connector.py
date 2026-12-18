@@ -14,6 +14,7 @@ from nats.aio.client import Client as NATS
 from nats.aio.msg import Msg
 
 from .protocol import (
+    quiet_nats_error,
     WORK_COMMANDS,
     AckStatus,
     AgentState,
@@ -120,7 +121,7 @@ class AgentConnector:
     # -- lifecycle -------------------------------------------------------
     async def start(self) -> None:
         if self._nc is None:
-            self._nc = await nats.connect(self.nats_url, name=f"agentrator:{self.agent_id}")
+            self._nc = await nats.connect(self.nats_url, name=f"agentrator:{self.agent_id}", error_cb=quiet_nats_error)
         self._sub = await self._nc.subscribe(cmd_subject(self.agent_id), cb=self._on_msg)
         await self._publish(
             EventType.REGISTERED,

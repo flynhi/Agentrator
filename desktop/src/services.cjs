@@ -120,7 +120,7 @@ function killTree(child) {
  * { phase, message, services: {nats, hub, connector} } whenever something changes.
  */
 class ServiceManager extends EventEmitter {
-  constructor({ root, port = 8787, natsPort = 4222, logDir, lan = false, env = {} }) {
+  constructor({ root, port = 8787, natsPort = 4222, logDir, lan = false, secret = null, env = {} }) {
     super();
     this.root = root;
     this.port = port;
@@ -128,6 +128,9 @@ class ServiceManager extends EventEmitter {
     this.logDir = logDir || path.join(os.tmpdir(), "agentrator-logs");
     this.host = lan ? "0.0.0.0" : "127.0.0.1";
     this.env = env;
+    // On the network (LAN mode) the broker and hub require this secret, so other
+    // devices can't send commands to your agents without it.
+    this.secret = secret;
     this.children = {}; // name -> ChildProcess
     this.state = { nats: "stopped", hub: "stopped", connector: "stopped" };
     this.attached = false; // a hub was already running (started by start.ps1)
@@ -245,15 +248,17 @@ class ServiceManager extends EventEmitter {
     if (!(await portOpen(this.natsPort))) {
       this._status("starting", "Starting the message broker…");
       const nats = await this._natsBinary();
-      this._spawn("nats", nats, ["-a", this.host, "-p", String(this.natsPort)]);
+      const auth = this.secret ? ["--auth", this.secret] : [];
+      this._spawn("nats", nats, ["-a", this.host, "-p", String(this.natsPort), ...auth]);
       for (let i = 0; i < 40 && !(await portOpen(this.natsPort)); i++) await sleep(250);
     } else this.state.nats = "external";
 
-    const natsUrl = `nats://127.0.0.1:${this.natsPort}`;
+    const natsUrl = this.secret ? `nats://${this.secret}@127.0.0.1:${this.natsPort}` : `nats://127.0.0.1:${this.natsPort}`;
     this._status("starting", "Starting the hub…");
     this._spawn("hub", uv, ["run", "agentrator-hub", "--host", this.host, "--port", String(this.port)], {
       AGENTRATOR_NATS_URL: natsUrl,
       AGENTRATOR_DB: path.join(this.root, "agentrator.db"),
+      ...(this.secret ? { AGENTRATOR_API_TOKEN: this.secret } : {}),
     });
     for (let i = 0; i < 120 && !(await hubHealthy(this.hubUrl)); i++) await sleep(250);
     if (!(await hubHealthy(this.hubUrl))) throw new Error(`The hub did not start; see ${path.join(this.logDir, "hub.log")}`);
@@ -285,4 +290,15 @@ class ServiceManager extends EventEmitter {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { ServiceManager, findRoot, isAgentratorRoot, dashboardStale, hubHealthy, which };
+/** This PC's private network addresses (what a phone on the same Wi-Fi can reach). */
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === "IPv4" && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) out.push(a.address);
+    }
+  }
+  return out.sort((x, y) => Number(y.startsWith("192.168.")) - Number(x.startsWith("192.168.")));
+}
+
+module.exports = { ServiceManager, findRoot, isAgentratorRoot, dashboardStale, hubHealthy, which, lanAddresses };

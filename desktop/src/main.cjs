@@ -8,7 +8,9 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIma
 
 const config = require("./config.cjs");
 const { AlertTracker } = require("./alerts.cjs");
-const { ServiceManager, findRoot } = require("./services.cjs");
+const crypto = require("node:crypto");
+const QRCode = require("qrcode");
+const { ServiceManager, findRoot, lanAddresses } = require("./services.cjs");
 
 const APP_ID = "dev.agentrator.desktop";
 const ICON = path.join(__dirname, "tray-32.png");
@@ -133,7 +135,15 @@ async function startStack() {
     return;
   }
   if (root !== settings.root) settings = config.save(configFile, { ...settings, root });
-  services = new ServiceManager({ root, port: settings.port, lan: settings.lan, logDir: path.join(app.getPath("userData"), "logs") });
+  // Reachable from the network: require a secret (made once, kept in settings).
+  if (settings.lan && !settings.token) settings = config.save(configFile, { ...settings, token: crypto.randomBytes(18).toString("base64url") });
+  services = new ServiceManager({
+    root,
+    port: settings.port,
+    lan: settings.lan,
+    secret: settings.lan ? settings.token : null,
+    logDir: path.join(app.getPath("userData"), "logs"),
+  });
   services.on("status", (s) => {
     status = s;
     sendStatus();
@@ -243,6 +253,7 @@ function updateTray() {
         checked: app.getLoginItemSettings().openAtLogin,
         click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked, args: ["--hidden"] }),
       },
+      ...(local && settings.lan ? [{ label: "Phone access…", click: openPhone }] : []),
       { label: "Settings…", click: openSettings },
       { label: "Show logs", click: () => shell.openPath(path.join(app.getPath("userData"), "logs")) },
       { type: "separator" },
@@ -273,6 +284,31 @@ function openSettings() {
   settingsWin.loadFile(path.join(__dirname, "settings.html"));
 }
 
+let phoneWin = null;
+function openPhone() {
+  if (phoneWin && !phoneWin.isDestroyed()) return phoneWin.focus();
+  phoneWin = new BrowserWindow({
+    width: 460,
+    height: 640,
+    resizable: false,
+    title: "Phone access",
+    icon: path.join(__dirname, "app-icon.png"),
+    webPreferences: { preload: path.join(__dirname, "preload-app.cjs"), contextIsolation: true, sandbox: true },
+  });
+  phoneWin.loadFile(path.join(__dirname, "phone.html"));
+}
+
+async function phoneInfo() {
+  const ips = lanAddresses();
+  const links = ips.map((ip) => `http://${ip}:${settings.port}/ui/#token=${encodeURIComponent(settings.token)}`);
+  return {
+    lan: settings.mode === "local" && settings.lan,
+    links,
+    qr: links[0] ? await QRCode.toDataURL(links[0], { margin: 1, width: 280 }) : null,
+    connector: ips[0] ? `scripts\\start.ps1 -ConnectorOnly -Nats nats://${settings.token}@${ips[0]}:4222` : null,
+  };
+}
+
 function saveSettings(patch) {
   settings = config.save(configFile, { ...settings, ...patch });
   updateTray();
@@ -298,6 +334,7 @@ ipcMain.handle("folder:pick", async (e) => {
   const r = await dialog.showOpenDialog({ title: "Choose your Agentrator folder", properties: ["openDirectory"] });
   return r.canceled ? null : r.filePaths[0];
 });
+ipcMain.handle("phone:get", (e) => (fromAppPage(e) ? phoneInfo() : null));
 ipcMain.handle("app:retry", (e) => fromAppPage(e) && restartStack());
 ipcMain.handle("app:settings", (e) => fromAppPage(e) && openSettings());
 ipcMain.handle("app:logs", (e) => fromAppPage(e) && shell.openPath(path.join(app.getPath("userData"), "logs")));

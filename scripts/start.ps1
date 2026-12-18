@@ -34,6 +34,18 @@ Push-Location $Root
 try {
   uv sync --quiet
   $hostAddr = if ($Lan) { "0.0.0.0" } else { "127.0.0.1" }
+  $secret = $null
+  if ($Lan -and -not $ConnectorOnly) {
+    # On the network, the broker and hub require a secret (made once, kept in .tools\).
+    $secretFile = Join-Path $Tools "lan-token.txt"
+    if (-not (Test-Path $secretFile)) {
+      $bytes = New-Object byte[] 18
+      [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+      [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_') | Set-Content -NoNewline $secretFile
+    }
+    $secret = (Get-Content -Raw $secretFile).Trim()
+    if ($Nats -eq "nats://127.0.0.1:4222") { $Nats = "nats://$secret@127.0.0.1:4222" }
+  }
 
   if (-not $ConnectorOnly) {
     # NATS broker: single binary, downloaded once into .tools\
@@ -51,7 +63,9 @@ try {
       }
     }
     if (-not (Get-NetTCPConnection -LocalPort 4222 -State Listen -ErrorAction SilentlyContinue)) {
-      Start-Process $natsExe -ArgumentList "-a", $hostAddr, "-p", "4222" -WindowStyle Hidden `
+      $natsArgs = @("-a", $hostAddr, "-p", "4222")
+      if ($secret) { $natsArgs += @("--auth", $secret) }
+      Start-Process $natsExe -ArgumentList $natsArgs -WindowStyle Hidden `
         -RedirectStandardError (Join-Path $Logs "nats.log") -RedirectStandardOutput (Join-Path $Logs "nats.out")
       Write-Host "NATS listening on ${hostAddr}:4222"
     } else { Write-Host "NATS already running on :4222" }
@@ -81,10 +95,21 @@ try {
 
     $env:AGENTRATOR_NATS_URL = $Nats
     $env:AGENTRATOR_DB = Join-Path $Root "agentrator.db"
+    if ($secret) { $env:AGENTRATOR_API_TOKEN = $secret } else { Remove-Item Env:AGENTRATOR_API_TOKEN -ErrorAction SilentlyContinue }
     $hubArgs = "run", "agentrator-hub", "--host", $hostAddr, "--port", "$Port"
     Start-Process uv -ArgumentList $hubArgs -WindowStyle Hidden `
       -RedirectStandardError (Join-Path $Logs "hub.log") -RedirectStandardOutput (Join-Path $Logs "hub.out")
     Write-Host "Hub + dashboard: http://127.0.0.1:$Port/ui/"
+    if ($secret) {
+      $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' } | Select-Object -First 1).IPAddress
+      Write-Host ""
+      Write-Host "Phone (same Wi-Fi), open once: http://${ip}:$Port/ui/#token=$secret"
+      Write-Host "This PC's browser, open once:  http://127.0.0.1:$Port/ui/#token=$secret"
+      Write-Host "Other PCs: scripts\start.ps1 -ConnectorOnly -Nats nats://$secret@${ip}:4222"
+      Write-Host "Keep these private: anyone with the secret can control your agents."
+      Write-Host ""
+    }
     Start-Sleep -Seconds 3
   }
 

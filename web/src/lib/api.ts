@@ -111,6 +111,18 @@ export interface MachineSummary {
   project_count: number;
 }
 
+// Phone link from the Desktop App or start.ps1 -Lan: /ui/#token=SECRET signs in once,
+// then the token is removed from the address bar (it stays in this browser only).
+(function takeTokenFromLink() {
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const token = hash.get("token");
+  if (!token) return;
+  localStorage.setItem("agentrator.token", token);
+  hash.delete("token");
+  const rest = hash.toString();
+  history.replaceState(null, "", window.location.pathname + window.location.search + (rest ? `#${rest}` : ""));
+})();
+
 function resolveHubUrl(): string {
   const params = new URLSearchParams(window.location.search);
   const fromQuery = params.get("hub");

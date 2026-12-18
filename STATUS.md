@@ -52,3 +52,7 @@ None.
   "done" (Antigravity bumps its turn when it asks). Fixed: a dispatched task finishes
   only when the agent is back at idle/done; Herdr "error" fails the task (follow-ups
   are skipped). Quiet status-only agents (watchers) expire after 2 h. 35 tests.
+- 2026-12-18: LAN mode is secret-protected: NATS `--auth` + hub API token from one
+  generated secret (start.ps1 `.tools\lan-token.txt`, Desktop App settings). Phone link
+  `/ui/#token=…` signs the Web App in; Desktop tray "Phone access…" shows a QR code.
+  NATS errors log one line (no tracebacks) and broker secrets are redacted in logs.

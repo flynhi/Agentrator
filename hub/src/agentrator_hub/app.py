@@ -25,6 +25,7 @@ from agentrator_connector.protocol import (
     EVENTS_WILDCARD,
     INVENTORY_WILDCARD,
     RESCAN_SUBJECT,
+    quiet_nats_error,
     WORK_COMMANDS,
     AckStatus,
     AgentState,
@@ -86,7 +87,7 @@ class Hub:
 
     # -- lifecycle -------------------------------------------------------
     async def start(self) -> None:
-        self.nc = await nats.connect(self.settings.nats_url, name="agentrator-hub", max_reconnect_attempts=-1)
+        self.nc = await nats.connect(self.settings.nats_url, name="agentrator-hub", max_reconnect_attempts=-1, error_cb=quiet_nats_error)
         await self.nc.subscribe(EVENTS_WILDCARD, cb=self._on_event_msg)
         await self.nc.subscribe(INVENTORY_WILDCARD, cb=self._on_inventory_msg)
         self._sweeper = asyncio.create_task(self._sweep_loop())

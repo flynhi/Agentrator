@@ -36,7 +36,7 @@ import nats
 from nats.aio.client import Client as NATS
 
 from .connector import AgentConnector, CommandContext
-from .protocol import AgentState, CommandType, make_agent_id
+from .protocol import AgentState, CommandType, make_agent_id, quiet_nats_error
 
 log = logging.getLogger(__name__)
 
@@ -341,7 +341,7 @@ class HerdrBridge:
         self._stop = asyncio.Event()
 
     async def run(self) -> None:
-        self._nc = await nats.connect(self.nats_url, name=f"agentrator-{self.backend.name}:{self.machine}")
+        self._nc = await nats.connect(self.nats_url, name=f"agentrator-{self.backend.name}:{self.machine}", error_cb=quiet_nats_error)
         watcher = asyncio.create_task(self._watch_events()) if self.use_events else None
         try:
             while not self._stop.is_set():

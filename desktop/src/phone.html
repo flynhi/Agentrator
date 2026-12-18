@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'" />
+  <title>Phone access</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="phone.css" />
+</head>
+<body>
+  <h1>Open Agentrator on your phone</h1>
+  <p class="muted" id="intro">Your phone must be on the same Wi-Fi as this PC. Scan the code with the phone's camera, then use "Add to Home Screen" to install the Web App.</p>
+  <img id="qr" alt="QR code with the phone link" hidden />
+  <p id="none" class="error" hidden>No network address found. Is this PC connected to Wi-Fi or a network cable?</p>
+  <label>Phone link <span class="row"><input type="text" id="link" readonly /><button id="copy">Copy</button></span></label>
+  <p class="muted small">The link contains your secret. Anyone with it can control your agents, so share it only with your own devices.</p>
+  <label>Connect another PC's agents <span class="row"><input type="text" id="connector" readonly /><button id="copy2">Copy</button></span></label>
+  <script src="phone.js"></script>
+</body>
+</html>

@@ -17,7 +17,7 @@ Both apps use the same hub, so you can keep the Desktop App on your PC and use t
 powershell -ExecutionPolicy Bypass -File scripts\start.ps1      # NATS + hub + dashboard + connector
 # open http://127.0.0.1:8787/ui/      stop: Ctrl+C, then scripts\stop.ps1
 ```
-Add `-Lan` to let other machines and your phone connect, and on those machines run `scripts\start.ps1 -ConnectorOnly -Nats nats://THIS_PC:4222`.
+Add `-Lan` to let your phone and other machines connect. LAN mode always requires a secret: the script makes one (kept in `.tools\lan-token.txt`), starts the broker and hub with it, and prints a phone link (`http://PC_IP:8787/ui/#token=…`) and the command for other PCs (`scripts\start.ps1 -ConnectorOnly -Nats nats://SECRET@PC_IP:4222`). In the Desktop App, turn on the network setting and use the tray's "Phone access…" for a QR code. Windows Firewall may ask to allow ports 8787 and 4222 on private networks.
 
 ## Docker (hub + broker)
 

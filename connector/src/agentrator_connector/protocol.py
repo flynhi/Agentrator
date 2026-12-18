@@ -12,6 +12,7 @@ Every message is a JSON :class:`Envelope`.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 import uuid
@@ -119,3 +120,13 @@ def _check(agent_id: str) -> None:
 def inventory_subject(machine_id: str) -> str:
     _check(machine_id)
     return f"agentrator.machines.{machine_id}.inventory"
+
+
+def redact_url(url: str) -> str:
+    """Hide a secret in a broker URL (nats://TOKEN@host) before logging it."""
+    return re.sub(r"//[^/@]+@", "//***@", url)
+
+
+async def quiet_nats_error(exc: Exception) -> None:
+    """NATS error callback: one log line instead of nats-py's default traceback."""
+    logging.getLogger("agentrator.nats").info("NATS: %s", exc or "connection problem")

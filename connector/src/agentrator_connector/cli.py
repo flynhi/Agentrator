@@ -22,7 +22,7 @@ from typing import Any
 
 import nats
 
-from .protocol import RESCAN_SUBJECT, AgentState, Envelope, EventType, events_subject, inventory_subject, make_agent_id
+from .protocol import RESCAN_SUBJECT, quiet_nats_error, redact_url, AgentState, Envelope, EventType, events_subject, inventory_subject, make_agent_id
 from .providers import Inventory, inventory
 
 DEFAULT_NATS = os.environ.get("AGENTRATOR_NATS_URL", "nats://127.0.0.1:4222")
@@ -43,7 +43,7 @@ async def send_hook_state(
 
     Hook agents send no heartbeats, so the hub never marks them offline on its own.
     """
-    nc = await nats.connect(nats_url, name=f"agentrator-hook:{agent_id}")
+    nc = await nats.connect(nats_url, name=f"agentrator-hook:{agent_id}", error_cb=quiet_nats_error)
     try:
         subject = events_subject(agent_id)
         reg = Envelope(
@@ -114,11 +114,11 @@ async def connect_with_retry(url: str, name: str, wait: float = 60.0):
     delay = 0.5
     while True:
         try:
-            return await nats.connect(url, name=name, max_reconnect_attempts=-1, connect_timeout=3)
+            return await nats.connect(url, name=name, max_reconnect_attempts=-1, connect_timeout=3, error_cb=quiet_nats_error)
         except Exception as exc:
             if asyncio.get_running_loop().time() > deadline:
-                raise RuntimeError(f"can't reach NATS at {url}: {exc}") from None
-            logging.info("waiting for NATS at %s ...", url)
+                raise RuntimeError(f"can't reach NATS at {redact_url(url)}: {exc}") from None
+            logging.info("waiting for NATS at %s ...", redact_url(url))
             await asyncio.sleep(delay)
             delay = min(delay * 2, 5)
 
@@ -161,14 +161,14 @@ def _detect(args: argparse.Namespace) -> int:
     if args.publish:
 
         async def pub() -> None:
-            nc = await nats.connect(args.nats)
+            nc = await nats.connect(args.nats, error_cb=quiet_nats_error)
             try:
                 await publish_inventory(nc, inv)
             finally:
                 await nc.drain()
 
         asyncio.run(pub())
-        print(f"\nPublished to hub via {args.nats}", file=sys.stderr)
+        print(f"\nPublished to hub via {redact_url(args.nats)}", file=sys.stderr)
     return 0
 
 
