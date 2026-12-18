@@ -33,7 +33,7 @@ import pyte
 
 from .connector import AgentConnector, CommandContext
 from .detect import detect, manifest_for
-from .protocol import AgentState, CommandType, launch_subject, make_agent_id, terminal_subject
+from .protocol import RESCAN_SUBJECT, AgentState, CommandType, launch_subject, make_agent_id, terminal_subject
 
 log = logging.getLogger(__name__)
 IS_WIN = sys.platform == "win32"
@@ -64,6 +64,11 @@ _INTERRUPT = {"codex": "\x1b", "claude": "\x1b", "antigravity": "\x1b", "gemini"
 
 SCROLLBACK_BYTES = 256 * 1024
 _OSC = re.compile(r"\x1b\](0|2|9);([^\x07\x1b]*)(?:\x07|\x1b\\)")
+
+
+def control_subject(machine_id: str) -> str:
+    """Request/reply to the terminal service: {"op": "ping"} or {"op": "stop"}."""
+    return launch_subject(machine_id).rsplit(".", 1)[0] + ".terminals"
 
 
 def installed_providers() -> list[dict[str, str]]:
@@ -279,7 +284,17 @@ class TerminalHost:
 
     async def start(self) -> None:
         self._subs.append(await self.nc.subscribe(launch_subject(self.machine_id), cb=self._on_launch))
+        self._subs.append(await self.nc.subscribe(RESCAN_SUBJECT, cb=self._on_rescan))
         self._loop_task = asyncio.create_task(self._detect_loop())
+
+    async def announce_all(self) -> None:
+        """Register every running agent again: the hub or the broker restarted."""
+        for a in list(self.agents.values()):
+            with contextlib.suppress(Exception):
+                await a.connector.announce()
+
+    async def _on_rescan(self, _msg) -> None:
+        await self.announce_all()
 
     async def stop(self) -> None:
         if self._loop_task:
@@ -367,8 +382,9 @@ class TerminalHost:
     async def _flush(self, agent: _Agent) -> None:
         agent.flush_scheduled = False
         data, agent.pending = b"".join(agent.pending), []
-        if data:
-            await self.nc.publish(terminal_subject(agent.session.id, "out"), data)
+        if data and self.nc.is_connected:  # while the broker is away, viewers catch up from the snapshot
+            with contextlib.suppress(Exception):
+                await self.nc.publish(terminal_subject(agent.session.id, "out"), data)
 
     async def _on_input(self, agent: _Agent, msg) -> None:
         agent.session.write(msg.data.decode("utf-8", "replace"))
@@ -454,8 +470,8 @@ class TerminalHost:
                     log.exception("state check failed for %s", agent.session.id)
 
     async def _update_state(self, agent: _Agent) -> None:
-        if agent.session.exited:
-            return
+        if agent.session.exited or not self.nc.is_connected:
+            return  # state is re-read once the broker is back
         d = agent.session.detect()
         if d.skip_state_update or d.state == "unknown":
             return
@@ -509,3 +525,63 @@ def _blocked_message(screen: str) -> str | None:
 
 def manifest_known(provider: str) -> bool:
     return manifest_for(provider) is not None
+
+
+async def serve_terminals(nats_url: str, machine: str, stop: asyncio.Event) -> int:
+    """The terminal service: owns the agents' terminals and outlives the app, so
+    agents keep running when the Desktop App (or the hub, or the broker) restarts.
+    Exits at once if this machine already has one running."""
+    import nats
+
+    from .protocol import quiet_nats_error
+
+    host_box: list[TerminalHost] = []
+
+    async def reconnected() -> None:
+        log.info("broker is back; registering agents again")
+        if host_box:
+            await host_box[0].announce_all()
+
+    nc = None
+    delay = 0.5
+    while nc is None and not stop.is_set():
+        try:
+            nc = await nats.connect(
+                nats_url, name=f"agentrator-terminals:{machine}", max_reconnect_attempts=-1,
+                reconnect_time_wait=3, connect_timeout=3, error_cb=quiet_nats_error, reconnected_cb=reconnected,
+            )
+        except Exception:
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 5)
+    if nc is None:
+        return 0
+    subject = control_subject(make_agent_id(machine))
+    try:
+        reply = await nc.request(subject, b'{"op":"ping"}', timeout=1.5)
+        log.info("a terminal service is already running here: %s", reply.data.decode())
+        await nc.drain()
+        return 0
+    except Exception:
+        pass  # nobody answered: we are the one
+
+    host = TerminalHost(nc, machine)
+    host_box.append(host)
+
+    async def on_control(msg) -> None:
+        try:
+            op = json.loads(msg.data or b"{}").get("op")
+        except Exception:
+            op = None
+        if msg.reply:
+            body = {"ok": True, "pid": os.getpid(), "agents": len(host.agents)}
+            await nc.publish(msg.reply, json.dumps(body).encode())
+        if op == "stop":
+            stop.set()
+
+    await nc.subscribe(subject, cb=on_control)
+    await host.start()
+    log.info("terminal service running for %s (pid %d)", machine, os.getpid())
+    await stop.wait()
+    await host.stop()  # ends the agents
+    await nc.drain()
+    return 0

@@ -192,7 +192,11 @@ def _run(args: argparse.Namespace) -> int:
         nc = await connect_with_retry(args.nats, f"agentrator-run:{machine}")
         host = None
         launchable = None
-        if not args.no_terminals:
+        if args.terminals_service and not args.no_terminals:
+            from .terminals import installed_providers
+
+            launchable = installed_providers()  # the terminal service starts them
+        elif not args.no_terminals:
             from .terminals import TerminalHost, installed_providers
 
             host = TerminalHost(nc, machine)
@@ -240,7 +244,7 @@ def _run(args: argparse.Namespace) -> int:
                     logging.info("hub asked for a rescan")
                 rescan_now.clear()
                 inv = await asyncio.to_thread(inventory, machine, include_titles=not args.no_titles)
-                if host is not None:
+                if launchable is not None:
                     from .terminals import installed_providers
 
                     launchable = installed_providers()
@@ -260,6 +264,41 @@ def _run(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         pass
     return 0
+
+
+def _terminals(args: argparse.Namespace) -> int:
+    from .terminals import control_subject, serve_terminals
+
+    machine = args.machine or platform.node()
+    if args.stop:
+        async def stop_it() -> int:
+            nc = await nats.connect(args.nats, connect_timeout=3, max_reconnect_attempts=0, error_cb=quiet_nats_error)
+            try:
+                reply = await nc.request(control_subject(make_agent_id(machine)), b'{"op":"stop"}', timeout=3)
+                print(f"stopping terminal service: {reply.data.decode()}")
+                return 0
+            except Exception:
+                print("no terminal service is running here")
+                return 1
+            finally:
+                await nc.drain()
+
+        return asyncio.run(stop_it())
+
+    async def main() -> int:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except NotImplementedError:  # Windows
+                pass
+        return await serve_terminals(args.nats, machine, stop)
+
+    try:
+        return asyncio.run(main())
+    except KeyboardInterrupt:
+        return 0
 
 
 def _herdr(args: argparse.Namespace) -> int:
@@ -307,7 +346,16 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-herdr", action="store_true", help="don't bridge herdr agents")
     r.add_argument("--no-titles", action="store_true", help="don't send session titles (first prompt) to the hub")
     r.add_argument("--no-terminals", action="store_true", help="don't let the hub start agents in terminals on this machine")
+    r.add_argument(
+        "--terminals-service", action="store_true",
+        help="agents' terminals are run by `agentrator-connector terminals` (survives restarts), not by this process",
+    )
     r.set_defaults(func=_run)
+
+    t = sub.add_parser("terminals", help="run agents' terminals as a long-lived service (used by the Desktop App)")
+    t.add_argument("--machine", help="machine label shown in the hub (default: hostname)")
+    t.add_argument("--stop", action="store_true", help="end the running service and every agent in it")
+    t.set_defaults(func=_terminals)
 
     d = sub.add_parser("detect", help="list installed providers and their projects and sessions")
     d.add_argument("--machine")

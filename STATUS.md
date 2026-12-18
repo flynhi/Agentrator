@@ -69,3 +69,10 @@ None.
   terminal colors follow; Desktop App title bar and own screens follow via `theme:set`).
   Desktop shortcut: installer creates desktop + Start menu shortcuts; source runs use
   `scripts\desktop-shortcut.ps1`.
+- 2026-12-18: Terminals page layout buttons (one at a time, tiles, side by side, stacked,
+  free draggable/resizable windows; remembered). Agents now survive app restarts: the
+  Desktop App runs `agentrator-connector terminals`, a detached service that owns the
+  terminals, steps aside if one is running, reconnects to the broker and re-registers
+  agents (also on the hub's rescan). `connector run --terminals-service` only advertises
+  the tools. Tray: "End all agents started here…". Known gap: turning LAN mode on/off
+  changes the broker secret, so end all agents first.

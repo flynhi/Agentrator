@@ -46,3 +46,10 @@ makes the same shortcut (it opens the installed app if there is one, otherwise t
 
 Light, Dark or "same as Windows" from the switch in the dashboard's top bar. The Desktop App's
 title bar, settings and splash screens follow the same choice, and it is remembered.
+
+## Agents keep running
+
+Agents you start with **New agent** live in a small background service, not in the app window.
+Quitting, restarting or updating the Desktop App leaves them running, and the app reconnects to
+them. To end them all, use the tray menu: **End all agents started here…**. (Before turning
+network/LAN mode on or off, end them first: the broker's secret changes.)

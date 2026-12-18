@@ -46,6 +46,23 @@ function boot() {
   startStack();
 }
 
+// Agents started in Agentrator keep running when the app quits or restarts (they
+// live in the terminal service). This ends them all, after asking.
+async function endAllAgents() {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    buttons: ["End all agents", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    title: "End all agents",
+    message: "End every agent started in Agentrator on this PC?",
+    detail: "Their terminals close, and anything they are doing stops. Agents in Herdr or other windows are not affected.",
+  });
+  if (response !== 0) return;
+  const ok = services && services.stopTerminals();
+  if (!ok) dialog.showErrorBox("Agentrator", "No agents' terminal service is running.");
+}
+
 // ---- window ---------------------------------------------------------------
 
 function createWindow() {
@@ -245,6 +262,7 @@ function updateTray() {
               enabled: false,
             },
             { label: "Restart services", click: restartStack, enabled: !services?.attached },
+            { label: "End all agents started here…", click: endAllAgents, enabled: !!services && !services.attached },
           ]
         : [{ label: `Remote hub: ${settings.remoteUrl}`, enabled: false }]),
       { type: "separator" },

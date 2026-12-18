@@ -135,3 +135,75 @@ def test_shrinking_keeps_what_the_agent_drew_at_the_top():
     s.feed(b"\r\n" * 40 + b"bottom")
     s.resize(100, 20)
     assert s.screen_text().endswith("bottom")
+
+
+async def test_terminal_service_outlives_hub_and_broker_restarts(tmp_path, fake_claude):
+    """The Desktop App runs terminals in their own service so agents survive restarts."""
+    import shutil
+    import subprocess
+
+    from agentrator_connector.terminals import control_subject, serve_terminals
+    from conftest import free_port
+
+    binary = os.environ.get("NATS_SERVER_BIN") or shutil.which("nats-server")
+    if not binary:
+        pytest.skip("nats-server not installed")
+    port = free_port()
+    url = f"nats://127.0.0.1:{port}"
+
+    def broker():
+        return subprocess.Popen([binary, "-a", "127.0.0.1", "-p", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    proc = broker()
+    await asyncio.sleep(0.4)
+    stop = asyncio.Event()
+    service = asyncio.create_task(serve_terminals(url, "desk", stop))
+    nc = await nats.connect(url, max_reconnect_attempts=-1, reconnect_time_wait=0.2)
+    registered: list[str] = []
+
+    async def on_event(msg):
+        if b'"registered"' in msg.data:
+            registered.append(msg.subject)
+
+    await nc.subscribe("agentrator.agents.*.events", cb=on_event)
+    try:
+        async def answering():
+            try:
+                await nc.request(control_subject("desk"), b'{"op":"ping"}', timeout=0.5)
+                return True
+            except Exception:
+                return False
+
+        await eventually(answering)
+        # A second service on the same machine steps aside.
+        assert await asyncio.wait_for(serve_terminals(url, "desk", asyncio.Event()), 5) == 0
+
+        project = tmp_path / "app"
+        project.mkdir()
+        r = json.loads((await nc.request("agentrator.machines.desk.launch", json.dumps({"provider": "claude", "cwd": str(project)}).encode(), timeout=5)).data)
+        assert r["ok"]
+        await eventually(lambda: _true(len(registered) == 1))
+
+        # Hub restarted: it asks for a rescan, the agent registers again.
+        await nc.publish("agentrator.machines.rescan", b"")
+        await eventually(lambda: _true(len(registered) == 2))
+
+        # Broker restarted: the service reconnects and registers its agents again.
+        proc.terminate()
+        proc.wait(5)
+        await asyncio.sleep(0.5)
+        proc = broker()
+        await eventually(lambda: _true(len(registered) >= 3), timeout=15)
+        snap = await nc.request(f"agentrator.terminals.{r['agent_id']}.snapshot", b"", timeout=5)
+        assert b"Welcome to the fake agent" in snap.data  # the same terminal, still running
+
+        reply = json.loads((await nc.request(control_subject("desk"), b'{"op":"stop"}', timeout=3)).data)
+        assert reply["agents"] == 1
+        assert await asyncio.wait_for(service, 10) == 0
+    finally:
+        stop.set()
+        if not service.done():
+            await asyncio.wait_for(service, 10)
+        await nc.close()
+        proc.terminate()
+        proc.wait(5)

@@ -234,7 +234,13 @@ class ServiceManager extends EventEmitter {
     if (!uv) throw new Error('uv not found. Install it: powershell -c "irm https://astral.sh/uv/install.ps1 | iex"');
 
     this._status("starting", "Preparing Python environment…");
-    this._run(uv, ["sync", "--quiet"]);
+    try {
+      this._run(uv, ["sync", "--quiet"]);
+    } catch (err) {
+      // The agents' terminal service keeps running across restarts and may hold
+      // files uv wants to replace. Carry on with the environment we have.
+      if (!fs.existsSync(path.join(this.root, ".venv"))) throw err;
+    }
 
     if (dashboardStale(this.root)) {
       const npm = which("npm");
@@ -257,7 +263,7 @@ class ServiceManager extends EventEmitter {
 
     const natsUrl = this.secret ? `nats://${this.secret}@127.0.0.1:${this.natsPort}` : `nats://127.0.0.1:${this.natsPort}`;
     this._status("starting", "Starting the hub…");
-    this._spawn("hub", uv, ["run", "agentrator-hub", "--host", this.host, "--port", String(this.port)], {
+    this._spawn("hub", uv, ["run", "--no-sync", "agentrator-hub", "--host", this.host, "--port", String(this.port)], {
       AGENTRATOR_NATS_URL: natsUrl,
       AGENTRATOR_DB: path.join(this.root, "agentrator.db"),
       ...(this.secret ? { AGENTRATOR_API_TOKEN: this.secret } : {}),
@@ -266,8 +272,41 @@ class ServiceManager extends EventEmitter {
     if (!(await hubHealthy(this.hubUrl))) throw new Error(`The hub did not start; see ${path.join(this.logDir, "hub.log")}`);
 
     this._status("starting", "Finding your agents…");
-    this._spawn("connector", uv, ["run", "agentrator-connector", "--nats", natsUrl, "run"]);
+    this.natsUrl = natsUrl;
+    this._startTerminals(uv, natsUrl);
+    this._spawn("connector", uv, ["run", "--no-sync", "agentrator-connector", "--nats", natsUrl, "run", "--terminals-service"]);
     this._status("ready", "Running");
+  }
+
+  /**
+   * The agents' terminals run in their own service, started detached and never
+   * stopped with the app, so agents keep running when the app quits, restarts or
+   * updates. It steps aside if one is already running; it reconnects by itself.
+   */
+  _startTerminals(uv, natsUrl) {
+    const out = this._log("terminals");
+    const child = spawn(uv, ["run", "--no-sync", "agentrator-connector", "--nats", natsUrl, "terminals"], {
+      cwd: this.root,
+      env: { ...process.env, ...this.env },
+      stdio: ["ignore", out, out],
+      windowsHide: true,
+      detached: true,
+    });
+    fs.closeSync(out);
+    child.on("error", () => {});
+    child.unref();
+  }
+
+  /** End the terminal service and every agent running in it. */
+  stopTerminals() {
+    const uv = which("uv");
+    if (!uv || !this.natsUrl) return false;
+    try {
+      this._run(uv, ["run", "--no-sync", "agentrator-connector", "--nats", this.natsUrl, "terminals", "--stop"]);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Stop what this app started (never a hub it attached to). */

@@ -123,6 +123,12 @@ class AgentConnector:
         if self._nc is None:
             self._nc = await nats.connect(self.nats_url, name=f"agentrator:{self.agent_id}", error_cb=quiet_nats_error)
         self._sub = await self._nc.subscribe(cmd_subject(self.agent_id), cb=self._on_msg)
+        await self.announce()
+        if self.heartbeat_interval:
+            self._hb_task = asyncio.create_task(self._heartbeat_loop())
+
+    async def announce(self) -> None:
+        """(Re-)register with the hub, e.g. after the hub or the broker restarted."""
         await self._publish(
             EventType.REGISTERED,
             {
@@ -135,10 +141,9 @@ class AgentConnector:
                 "capabilities": self.capabilities,
                 "heartbeat_interval": self.heartbeat_interval,
                 "metadata": self.metadata,
+                "state_message": self.state_message,
             },
         )
-        if self.heartbeat_interval:
-            self._hb_task = asyncio.create_task(self._heartbeat_loop())
 
     async def stop(self, *, deregister: bool = True) -> None:
         if self._hb_task:
